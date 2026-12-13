@@ -1,27 +1,32 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockGetDocs, mockBatchDelete, mockBatchCommit } = vi.hoisted(() => ({
+const { mockGetDocs, mockBatchDelete, mockBatchUpdate, mockBatchSet, mockBatchCommit } = vi.hoisted(() => ({
     mockGetDocs: vi.fn(),
     mockBatchDelete: vi.fn(),
+    mockBatchUpdate: vi.fn(),
+    mockBatchSet: vi.fn(),
     mockBatchCommit: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('@/config/firebase', () => ({ db: {} }));
 
 vi.mock('firebase/firestore', () => ({
-    doc: vi.fn((_db, collectionName: string, id: string) => ({ __ref: true, collectionName, id })),
+    // doc(collectionRef) com 1 arg = id novo gerado pelo Firestore
+    doc: vi.fn((...args: unknown[]) => args.length === 1
+        ? { __ref: true, id: 'novo' }
+        : { __ref: true, collectionName: args[1] as string, id: args[2] as string }),
     collection: vi.fn((_db, name: string) => ({ __collection: true, name })),
     query: vi.fn((...args: unknown[]) => args),
     where: vi.fn((field: string, op: string, value: unknown) => ({ field, op, value })),
     getDocs: mockGetDocs,
-    writeBatch: vi.fn(() => ({ delete: mockBatchDelete, commit: mockBatchCommit })),
+    writeBatch: vi.fn(() => ({ delete: mockBatchDelete, update: mockBatchUpdate, set: mockBatchSet, commit: mockBatchCommit })),
     addDoc: vi.fn(),
     updateDoc: vi.fn(),
     deleteDoc: vi.fn(),
-    serverTimestamp: vi.fn(),
+    serverTimestamp: vi.fn(() => 'TS'),
 }));
 
-import { deleteAllActivities } from './activities';
+import { deleteAllActivities, transferDayActivities } from './activities';
 
 function fakeSnap(count: number) {
     return {
@@ -32,7 +37,40 @@ function fakeSnap(count: number) {
 beforeEach(() => {
     mockGetDocs.mockReset();
     mockBatchDelete.mockClear();
+    mockBatchUpdate.mockClear();
+    mockBatchSet.mockClear();
     mockBatchCommit.mockClear();
+});
+
+describe('transferDayActivities', () => {
+    it('atualiza só o dateId das movidas/empurradas e cria as cópias como não concluídas', async () => {
+        await transferDayActivities({
+            ok: true,
+            pushedDays: 1,
+            relocations: [{ id: 'b', dateId: '2026-05-26' }, { id: 'a', dateId: '2026-05-25' }],
+            copies: [{ tripId: 't1', dateId: '2026-05-25', time: '09:00', location: 'X', description: '' }],
+        });
+
+        expect(mockBatchUpdate).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: 'b' }), { dateId: '2026-05-26' });
+        expect(mockBatchUpdate).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: 'a' }), { dateId: '2026-05-25' });
+        expect(mockBatchSet).toHaveBeenCalledWith(
+            expect.objectContaining({ id: 'novo' }),
+            { tripId: 't1', dateId: '2026-05-25', time: '09:00', location: 'X', description: '', completed: false, createdAt: 'TS' }
+        );
+        expect(mockBatchCommit).toHaveBeenCalledTimes(1);
+    });
+
+    it('divide em lotes de até 500 operações', async () => {
+        await transferDayActivities({
+            ok: true,
+            pushedDays: 0,
+            relocations: Array.from({ length: 600 }, (_, i) => ({ id: `act${i}`, dateId: '2026-05-25' })),
+            copies: [],
+        });
+
+        expect(mockBatchUpdate).toHaveBeenCalledTimes(600);
+        expect(mockBatchCommit).toHaveBeenCalledTimes(2);
+    });
 });
 
 describe('deleteAllActivities', () => {

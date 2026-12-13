@@ -1,6 +1,7 @@
 // src/services/activities.ts
 import { db } from '@/config/firebase';
 import { addDoc, collection, deleteDoc, deleteField, doc, getDocs, query, serverTimestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
+import type { DayTransferPlan } from '@/lib/itineraryDays';
 
 // Mesmo limite/motivo de trips.ts (Firestore trava writeBatch em 500 operações).
 const BATCH_LIMIT = 500;
@@ -71,6 +72,29 @@ export async function updateActivity(activityId: string, input: UpdateActivityIn
 
 export async function deleteActivity(activityId: string) {
     await deleteDoc(doc(db, 'activities', activityId));
+}
+
+// Grava o resultado de planDayTransfer (lib/itineraryDays.ts): atividades que
+// só trocam de dia (movidas/empurradas) viram update de dateId, cópias viram
+// docs novos. Em lotes de 500 — como linkGhostToUser, não é atômico entre
+// lotes (um roteiro real raramente passa de algumas dezenas de itens, então na
+// prática é um lote só). Não há unicidade por dia, então uma falha no meio nunca
+// perde dado, no pior caso deixa dois dias misturados e dá pra repetir a operação.
+export async function transferDayActivities(plan: Extract<DayTransferPlan, { ok: true }>) {
+    const ops: ((batch: ReturnType<typeof writeBatch>) => void)[] = [
+        ...plan.relocations.map(({ id, dateId }) => (batch: ReturnType<typeof writeBatch>) => {
+            batch.update(doc(db, 'activities', id), { dateId });
+        }),
+        ...plan.copies.map((copy) => (batch: ReturnType<typeof writeBatch>) => {
+            batch.set(doc(collection(db, 'activities')), { ...copy, completed: false, createdAt: serverTimestamp() });
+        }),
+    ];
+
+    for (const batchOps of chunk(ops, BATCH_LIMIT)) {
+        const batch = writeBatch(db);
+        batchOps.forEach((op) => op(batch));
+        await batch.commit();
+    }
 }
 
 // Apaga o roteiro inteiro da viagem de uma vez — todas as atividades de

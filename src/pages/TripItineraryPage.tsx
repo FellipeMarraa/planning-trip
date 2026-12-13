@@ -7,13 +7,14 @@ import { useToast } from '@/context/ToastContext';
 import { addDays, differenceInDays, format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CalendarDays, ChevronLeft, CheckCircle2, Circle, Clock, Map, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowRightLeft, CalendarDays, ChevronLeft, CheckCircle2, Circle, Clock, Map, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import type { Activity } from '@/types';
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/common/empty-state";
 import { deleteActivity, deleteAllActivities, toggleActivityComplete } from '@/services/activities';
 import AddActivityDialog from '@/components/trip/AddActivityDialog';
 import { DayRouteMapDialog } from '@/components/trip/DayRouteMapDialog';
+import { MoveDayDialog } from '@/components/trip/MoveDayDialog';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -43,6 +44,7 @@ export default function TripItineraryPage() {
     const [activityToDelete, setActivityToDelete] = useState<string | null>(null);
     const [isDeleteAllOpen, setIsDeleteAllOpen] = useState(false);
     const [isMapOpen, setIsMapOpen] = useState(false);
+    const [isMoveDayOpen, setIsMoveDayOpen] = useState(false);
 
     const tripDays = useMemo(() => {
         if (!trip?.startDate || !trip?.endDate) return [];
@@ -184,6 +186,16 @@ export default function TripItineraryPage() {
                                         <Map className="w-4 h-4" />
                                     </Button>
                                 )}
+                                {canEdit && dayActivities.length > 0 && tripDays.length > 1 && (
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => setIsMoveDayOpen(true)}
+                                        className="rounded-full h-9 w-9 p-0 shadow-sm"
+                                        aria-label="Mover ou copiar o roteiro do dia"
+                                    >
+                                        <ArrowRightLeft className="w-4 h-4" />
+                                    </Button>
+                                )}
                                 {canEdit && (
                                     <Button
                                         onClick={() => { setActivityToEdit(null); setIsAddOpen(true); }}
@@ -286,6 +298,18 @@ export default function TripItineraryPage() {
                 tripId={tripId || ''}
                 dateId={activityToEdit?.dateId || activeDay?.id || ''}
                 activityToEdit={activityToEdit}
+            />
+
+            <MoveDayDialog
+                open={isMoveDayOpen}
+                onOpenChange={setIsMoveDayOpen}
+                days={tripDays}
+                activities={activities}
+                fromId={activeDay?.id || ''}
+                onDone={(toId) => {
+                    const idx = tripDays.findIndex(d => d.id === toId);
+                    if (idx !== -1) setCurrentStep(idx);
+                }}
             />
 
             <DayRouteMapDialog
