@@ -16,6 +16,7 @@ import { buildItineraryExportModel } from '@/lib/itineraryExport';
 import AddActivityDialog from '@/components/trip/AddActivityDialog';
 import { DayRouteMapDialog } from '@/components/trip/DayRouteMapDialog';
 import { MoveDayDialog } from '@/components/trip/MoveDayDialog';
+import { CityMapDialog, type CityRange } from '@/components/trip/CityMapDialog';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -47,6 +48,9 @@ export default function TripItineraryPage() {
     const [isMapOpen, setIsMapOpen] = useState(false);
     const [isMoveDayOpen, setIsMoveDayOpen] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
+    const [isCityMapOpen, setIsCityMapOpen] = useState(false);
+    // Guardado na página pra o intervalo escolhido sobreviver a fechar/abrir o mapa.
+    const [cityRange, setCityRange] = useState<CityRange | null>(null);
 
     const tripDays = useMemo(() => {
         if (!trip?.startDate || !trip?.endDate) return [];
@@ -87,6 +91,13 @@ export default function TripItineraryPage() {
 
     const handleToggleComplete = async (id: string, currentStatus: boolean) => {
         await toggleActivityComplete(id, currentStatus);
+    };
+
+    const openCityMap = () => {
+        // 1ª abertura (ou intervalo que não existe mais na viagem): começa pelo dia ativo
+        const valid = cityRange && tripDays.some(d => d.id === cityRange.from) && tripDays.some(d => d.id === cityRange.to);
+        if (!valid && activeDay) setCityRange({ from: activeDay.id, to: activeDay.id });
+        setIsCityMapOpen(true);
     };
 
     const handleExportPdf = async () => {
@@ -138,7 +149,7 @@ export default function TripItineraryPage() {
                 da barra de status/gesture bar num PWA instalado. */}
             <header className="flex-shrink-0 bg-background border-b border-border pt-[calc(1.5rem+env(safe-area-inset-top))]">
                 <div className="max-w-3xl mx-auto px-6 flex items-center justify-between mb-6">
-                    <div className="w-20">
+                    <div className="w-28">
                         <button onClick={() => navigate(`/trip/${tripId}`)} className="p-2 hover:bg-muted rounded-full text-muted-foreground hover:text-foreground transition-colors">
                             <ChevronLeft className="w-5 h-5" />
                         </button>
@@ -147,7 +158,16 @@ export default function TripItineraryPage() {
                         <h1 className="text-sm font-semibold text-foreground">{trip?.name}</h1>
                         <p className="text-xs text-primary font-medium mt-0.5">Roteiro da viagem</p>
                     </div>
-                    <div className="w-20 flex items-center justify-end">
+                    <div className="w-28 flex items-center justify-end">
+                        {tripDays.length > 0 && (
+                            <button
+                                onClick={openCityMap}
+                                className="w-9 h-9 flex items-center justify-center text-muted-foreground hover:text-primary transition-colors"
+                                aria-label="Mapa da cidade (vários dias)"
+                            >
+                                <Map className="w-4 h-4" />
+                            </button>
+                        )}
                         {activities.length > 0 && (
                             <button
                                 onClick={handleExportPdf}
@@ -342,6 +362,19 @@ export default function TripItineraryPage() {
                     if (idx !== -1) setCurrentStep(idx);
                 }}
             />
+
+            {cityRange && (
+                <CityMapDialog
+                    open={isCityMapOpen}
+                    onClose={() => setIsCityMapOpen(false)}
+                    tripId={tripId || ''}
+                    activities={activities}
+                    days={tripDays}
+                    canEdit={canEdit}
+                    range={cityRange}
+                    onRangeChange={setCityRange}
+                />
+            )}
 
             <DayRouteMapDialog
                 open={isMapOpen}

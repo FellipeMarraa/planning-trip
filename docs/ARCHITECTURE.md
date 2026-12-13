@@ -135,6 +135,17 @@ Dois botões, mesmo desenho: "Exportar roteiro em PDF" (ícone no cabeçalho de 
 - **Visibilidade do PDF = visibilidade da tela**: `buildExpensesExportModel` aplica a regra do `TripDetails` (visualizador só vê despesas em que participa, o próprio saldo e os próprios acertos; owner/editor vê tudo) — o PDF nunca mostra mais do que a tela. Comprovante (`receiptBase64`) não entra no PDF.
 - **Limite conhecido de fonte**: Helvetica padrão do PDF só cobre Latin-1 (acentos do português ok). Texto fora disso (kanji de um endereço no Japão, emoji nas notas) vira `?` — `sanitizeForPdf`. Moeda sai como código (`EUR 20,00`), nunca símbolo (`€` não existe na fonte). Sem mapa desenhado dentro do PDF: tiles do OSM não são feitos pra download em massa (ver seção 8.1) — o link do Google Maps cumpre o papel.
 
+## 8.5 Mapa por cidade (`CityMapDialog.tsx`)
+
+Complementa o mapa do dia (8.1): mostra as atividades de **vários dias** de uma vez, pra ver a proximidade entre elas e decidir em que dia cada uma fica. Botão (ícone de mapa) no cabeçalho de `TripItineraryPage.tsx`.
+
+- **"Cidade" = intervalo de dias escolhido na tela (De/Até)**, não uma entidade do modelo — nada novo no Firestore. O intervalo fica no estado da página (sobrevive a fechar/abrir o mapa) e começa no dia ativo. Se um dia o app passar a ter cidade como dado (`Trip.cities`), é mudança de modelo central e precisa ser decidida antes.
+- **Painel em tela cheia** no mesmo padrão de `DayRouteMapDialog.tsx` (safe area, `z-50`, mapa montado só quando aberto, `MapAutoResize`). **Formulários abrem no `Dialog` padrão do app** (`MapActivityDialog.tsx`, mesmo visual de `AddActivityDialog.tsx`), nunca em popup/sheet próprio.
+- **Dados puros** em `lib/cityMap.ts` (`getRangeDays`, `buildCityMapData`, testados): uma cor por dia (`DAY_COLORS`, literal por causa do Leaflet — mesma exceção de 8.1), paradas numeradas na ordem do horário **dentro do dia** (`getLocatedActivitiesSorted`, a mesma fonte de verdade do mapa do dia) e linha tracejada fina por dia (reta, não rota de rua). Chips por dia ligam/desligam a visibilidade; atividades sem coordenada não aparecem e são contadas num aviso no rodapé.
+- **Organizar pelo mapa**: tocar num marcador abre o diálogo com dia + horário → `rescheduleActivity` (`services/activities.ts`), que atualiza **só `dateId` e `time`** — local, notas e coordenadas não mudam. Visualizador abre o mesmo diálogo em modo leitura.
+- **Adicionar pelo mapa** (só `canEdit`): buscar endereço (`useAddressSearch`, debounce de 600ms por causa do Nominatim) ou ligar "Marcar" e tocar no mapa (`reverseGeocode`, coordenada como último recurso — igual a `LocationPicker.handleMapPick`). O diálogo pede dia, horário, local (já preenchido com o endereço, editável) e notas e grava com o **mesmo `createActivity`** do formulário manual, com `coordinates` — o endereço é salvo exatamente como no fluxo manual.
+- O mapa só reenquadra quando muda o **conjunto** de paradas (`FitToMarkers`), não quando uma parada troca de dia — mover uma atividade não faz o mapa pular. Sem mudança em `firestore.rules` (`update`/`create` de `activities` já exigem `canEdit`) e sem listener novo (usa `useActivities` da página).
+
 ## 9. Convenções já validadas (siga-as)
 
 1. Ler é hook+`onSnapshot`; escrever é service. Não misturar.

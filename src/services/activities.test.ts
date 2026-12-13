@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockGetDocs, mockBatchDelete, mockBatchUpdate, mockBatchSet, mockBatchCommit } = vi.hoisted(() => ({
+const { mockGetDocs, mockUpdateDoc, mockBatchDelete, mockBatchUpdate, mockBatchSet, mockBatchCommit } = vi.hoisted(() => ({
     mockGetDocs: vi.fn(),
+    mockUpdateDoc: vi.fn(),
     mockBatchDelete: vi.fn(),
     mockBatchUpdate: vi.fn(),
     mockBatchSet: vi.fn(),
@@ -21,12 +22,12 @@ vi.mock('firebase/firestore', () => ({
     getDocs: mockGetDocs,
     writeBatch: vi.fn(() => ({ delete: mockBatchDelete, update: mockBatchUpdate, set: mockBatchSet, commit: mockBatchCommit })),
     addDoc: vi.fn(),
-    updateDoc: vi.fn(),
+    updateDoc: mockUpdateDoc,
     deleteDoc: vi.fn(),
     serverTimestamp: vi.fn(() => 'TS'),
 }));
 
-import { deleteAllActivities, transferDayActivities } from './activities';
+import { deleteAllActivities, rescheduleActivity, transferDayActivities } from './activities';
 
 function fakeSnap(count: number) {
     return {
@@ -37,9 +38,19 @@ function fakeSnap(count: number) {
 beforeEach(() => {
     mockGetDocs.mockReset();
     mockBatchDelete.mockClear();
+    mockUpdateDoc.mockClear();
     mockBatchUpdate.mockClear();
     mockBatchSet.mockClear();
     mockBatchCommit.mockClear();
+});
+
+describe('rescheduleActivity', () => {
+    it('atualiza só dateId e time, sem tocar em local/coordenadas', async () => {
+        await rescheduleActivity('act1', { dateId: '2026-05-22', time: '15:30' });
+
+        expect(mockUpdateDoc).toHaveBeenCalledTimes(1);
+        expect(mockUpdateDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'act1' }), { dateId: '2026-05-22', time: '15:30' });
+    });
 });
 
 describe('transferDayActivities', () => {

@@ -18,7 +18,7 @@ const START_COLOR = '#10b981';
 const END_COLOR = '#f43f5e';
 const MID_COLOR = '#ea580c';
 
-function numberedIcon(n: number, color: string) {
+export function numberedIcon(n: number, color: string) {
     return L.divIcon({
         className: '', // sem isso o Leaflet aplica sua própria classe com background/border padrão por cima
         html: `<div style="

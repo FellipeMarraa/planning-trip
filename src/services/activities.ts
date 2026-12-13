@@ -70,6 +70,13 @@ export async function updateActivity(activityId: string, input: UpdateActivityIn
     });
 }
 
+// Troca só o dia e o horário (organizar pelo mapa por cidade) — local, notas e
+// coordenadas ficam como estão. updateDoc só toca os campos presentes, então
+// não precisa do cuidado com deleteField() de updateActivity.
+export async function rescheduleActivity(activityId: string, input: { dateId: string; time: string }) {
+    await updateDoc(doc(db, 'activities', activityId), { dateId: input.dateId, time: input.time });
+}
+
 export async function deleteActivity(activityId: string) {
     await deleteDoc(doc(db, 'activities', activityId));
 }
