@@ -47,6 +47,7 @@ describe('transferDayActivities', () => {
         await transferDayActivities({
             ok: true,
             pushedDays: 1,
+            mergedIntoLastDay: false,
             relocations: [{ id: 'b', dateId: '2026-05-26' }, { id: 'a', dateId: '2026-05-25' }],
             copies: [{ tripId: 't1', dateId: '2026-05-25', time: '09:00', location: 'X', description: '' }],
         });
@@ -64,6 +65,7 @@ describe('transferDayActivities', () => {
         await transferDayActivities({
             ok: true,
             pushedDays: 0,
+            mergedIntoLastDay: false,
             relocations: Array.from({ length: 600 }, (_, i) => ({ id: `act${i}`, dateId: '2026-05-25' })),
             copies: [],
         });

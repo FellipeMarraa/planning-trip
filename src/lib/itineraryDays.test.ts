@@ -18,6 +18,7 @@ describe('planDayTransfer', () => {
             relocations: [{ id: 'a', dateId: '2026-05-26' }, { id: 'b', dateId: '2026-05-26' }],
             copies: [],
             pushedDays: 0,
+            mergedIntoLastDay: false,
         });
     });
 
@@ -34,6 +35,7 @@ describe('planDayTransfer', () => {
             ],
             copies: [],
             pushedDays: 2,
+            mergedIntoLastDay: false,
         });
     });
 
@@ -60,21 +62,45 @@ describe('planDayTransfer', () => {
             ],
             copies: [],
             pushedDays: 2,
+            mergedIntoLastDay: false,
         });
     });
 
-    it('bloqueia (overflow) quando a cascata passaria do último dia da viagem', () => {
+    it('no limite da viagem o último dia não desce: junta com o que desceu do penúltimo', () => {
         const activities = [act('a', '2026-05-24'), act('b', '2026-05-25'), act('c', '2026-05-26'), act('d', '2026-05-27')];
         const plan = planDayTransfer({ activities, fromId: '2026-05-24', toId: '2026-05-25', dayIds: DAYS, mode: 'move', conflict: 'push' });
 
-        expect(plan).toEqual({ ok: false, reason: 'overflow' });
+        expect(plan).toEqual({
+            ok: true,
+            relocations: [
+                { id: 'c', dateId: '2026-05-27' },
+                { id: 'b', dateId: '2026-05-26' },
+                { id: 'a', dateId: '2026-05-25' },
+            ],
+            copies: [],
+            pushedDays: 2,
+            mergedIntoLastDay: true,
+        });
     });
 
-    it('juntar não empurra nada, nem bloqueia por overflow', () => {
+    it('destino é o último dia ocupado: nada desce, só junta', () => {
+        const activities = [act('a', '2026-05-26'), act('d', '2026-05-27')];
+        const plan = planDayTransfer({ activities, fromId: '2026-05-26', toId: '2026-05-27', dayIds: DAYS, mode: 'move', conflict: 'push' });
+
+        expect(plan).toEqual({
+            ok: true,
+            relocations: [{ id: 'a', dateId: '2026-05-27' }],
+            copies: [],
+            pushedDays: 0,
+            mergedIntoLastDay: true,
+        });
+    });
+
+    it('juntar não empurra nada', () => {
         const activities = [act('a', '2026-05-24'), act('b', '2026-05-25'), act('c', '2026-05-26'), act('d', '2026-05-27')];
         const plan = planDayTransfer({ activities, fromId: '2026-05-24', toId: '2026-05-25', dayIds: DAYS, mode: 'move', conflict: 'merge' });
 
-        expect(plan).toEqual({ ok: true, relocations: [{ id: 'a', dateId: '2026-05-25' }], copies: [], pushedDays: 0 });
+        expect(plan).toEqual({ ok: true, relocations: [{ id: 'a', dateId: '2026-05-25' }], copies: [], pushedDays: 0, mergedIntoLastDay: false });
     });
 
     it('copiar não mexe na origem e cria cópias novas sem completed/id, com coordenadas só quando existem', () => {

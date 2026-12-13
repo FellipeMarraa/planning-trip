@@ -38,8 +38,11 @@ export type DayTransferPlan =
         copies: ActivityCopy[];
         // quantos dias já ocupados foram empurrados
         pushedDays: number;
+        // a cascata chegou no último dia da viagem: ele não desce (não existe dia
+        // depois), então o que desceu do penúltimo se junta ao que já estava nele
+        mergedIntoLastDay: boolean;
     }
-    | { ok: false; reason: 'same-day' | 'empty-source' | 'invalid-day' | 'overflow' };
+    | { ok: false; reason: 'same-day' | 'empty-source' | 'invalid-day' };
 
 export function planDayTransfer({ activities, fromId, toId, dayIds, mode, conflict }: DayTransferInput): DayTransferPlan {
     if (fromId === toId) return { ok: false, reason: 'same-day' };
@@ -52,6 +55,7 @@ export function planDayTransfer({ activities, fromId, toId, dayIds, mode, confli
 
     const relocations: { id: string; dateId: string }[] = [];
     let pushedDays = 0;
+    let mergedIntoLastDay = false;
 
     if (conflict === 'push') {
         // Ao mover, o dia de origem fica vazio — não entra na conta de "ocupado",
@@ -70,9 +74,12 @@ export function planDayTransfer({ activities, fromId, toId, dayIds, mode, confli
         while (lastIdx + 1 < dayIds.length && byDay.has(dayIds[lastIdx + 1])) lastIdx++;
 
         if (lastIdx >= toIdx) {
-            if (lastIdx + 1 >= dayIds.length) return { ok: false, reason: 'overflow' };
+            // Nunca cria um dia além do fim da viagem: se a faixa ocupada vai até o
+            // último dia, ele fica onde está e recebe o que desceu do penúltimo.
+            mergedIntoLastDay = lastIdx + 1 >= dayIds.length;
+            const lastShiftedIdx = mergedIntoLastDay ? lastIdx - 1 : lastIdx;
             // do fim pro começo: se uma gravação parcial falhar, o dia mais à frente já foi liberado
-            for (let i = lastIdx; i >= toIdx; i--) {
+            for (let i = lastShiftedIdx; i >= toIdx; i--) {
                 for (const a of byDay.get(dayIds[i])!) {
                     relocations.push({ id: a.id, dateId: dayIds[i + 1] });
                 }
@@ -98,5 +105,5 @@ export function planDayTransfer({ activities, fromId, toId, dayIds, mode, confli
         }
     }
 
-    return { ok: true, relocations, copies, pushedDays };
+    return { ok: true, relocations, copies, pushedDays, mergedIntoLastDay };
 }

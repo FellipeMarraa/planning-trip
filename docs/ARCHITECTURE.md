@@ -121,7 +121,7 @@ Caso de uso real: o plano de um dia mudou (ex.: outra cidade) e o roteiro já mo
 - **Planejamento puro separado da escrita**: `planDayTransfer` (`src/lib/itineraryDays.ts`, sem I/O, testada) calcula o que muda; `transferDayActivities` (`services/activities.ts`) só grava o plano. O diálogo usa o mesmo plano pra pré-visualizar (quantos dias serão empurrados, bloqueio) e pra confirmar.
 - **Mover** troca só o `dateId` (mantém `id`, `completed`, `coordinates`). **Copiar** cria docs novos (`completed: false`, `createdAt` novo, `coordinates` só se existir).
 - **Conflito no destino**: *Empurrar* (padrão) desce um dia a faixa **contínua** de dias ocupados a partir do destino — a cascata para no primeiro dia vazio, nunca toca nos dias depois de uma lacuna. Ao mover, o dia de origem conta como vazio (por isso mover pra trás não empurra além dele). *Juntar* mistura no mesmo dia (a lista já ordena por `time`).
-- **Nunca sai do intervalo da viagem**: se a cascata passaria do último dia, o plano é `overflow` e o botão fica bloqueado (mensagem sugere "Juntar" ou esvaziar um dia no fim). Não estende `endDate` sozinha — isso seria mudar o modelo da viagem.
+- **Nunca sai do intervalo da viagem**: decisão do usuário — se a cascata chega ao último dia, ele não desce (não cria um dia a mais, não estende `endDate`); o que desceu do penúltimo se junta ao que já estava nele (`mergedIntoLastDay` no plano, o diálogo avisa). Nunca bloqueia.
 - Escrita em lotes de 500 (`BATCH_LIMIT`), não atômica entre lotes (mesmo aceite de `linkGhostToUser`); não há unicidade por dia, então falha parcial nunca perde dado. Sem mudança em `firestore.rules`: `update`/`create` de `activities` já exigem `canEdit`.
 
 ## 9. Convenções já validadas (siga-as)

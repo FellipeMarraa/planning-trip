@@ -27,7 +27,6 @@ interface MoveDayDialogProps {
 }
 
 const ERROR_MESSAGES = {
-    overflow: 'Empurrar passaria do último dia da viagem. Escolha "Juntar" ou esvazie um dia no fim do roteiro antes.',
     'empty-source': 'O dia de origem não tem atividades.',
     'invalid-day': 'Dia inválido.',
     'same-day': '',
@@ -155,6 +154,11 @@ function MoveDayContent({ onOpenChange, days, activities, fromId, onDone }: Omit
                     {plan?.ok && plan.pushedDays > 0 && (
                         <p className="text-xs text-muted-foreground">
                             {plan.pushedDays} {plan.pushedDays === 1 ? 'dia será empurrado' : 'dias serão empurrados'} um dia pra frente.
+                        </p>
+                    )}
+                    {plan?.ok && plan.mergedIntoLastDay && (
+                        <p className="text-xs text-muted-foreground">
+                            A viagem acaba no dia {fmt(dayIds[dayIds.length - 1])}, então as atividades que desceram ficam juntas com as que já estavam nele.
                         </p>
                     )}
                 </div>
