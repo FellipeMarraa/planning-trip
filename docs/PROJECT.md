@@ -21,6 +21,7 @@ Grupos pequenos (família, amigos) organizando uma viagem junto, tipicamente com
 | Acertos | Registro de pagamento de dívida entre dois participantes (sempre em BRL) |
 | Status de compra | Cada despesa é "Pendente" (só orçamento) ou "Comprada" (check de 1 toque na lista), com filtro `Todas/Pendentes/Compradas`, card de progresso ("X de Y comprados", valor comprado vs. pendente) painel **por categoria** (Hospedagem, Passagens... com pendentes primeiro) e passo "Confirmar compra" (valor real + código/link da reserva) ao marcar — informativo, não altera a divisão de saldos |
 | Itinerário | Atividades por dia (horário, local, descrição, concluído/não) — página com layout próprio (dark mode imersivo). Dá pra mover ou copiar o roteiro inteiro de um dia pra outro, empurrando os dias seguintes pra não encavalar (ver [ARCHITECTURE.md](./ARCHITECTURE.md) seção 8.3) |
+| Exportação em PDF | Roteiro (dia a dia, com endereço, coordenadas e link do Google Maps por local) e gastos (por categoria/moeda, saldos, acertos e lista completa) — gerado no navegador, respeita a visibilidade do papel (ver [ARCHITECTURE.md](./ARCHITECTURE.md) seção 8.4) |
 | Análise | Gráfico de gasto por categoria (Recharts), resumo de saldo por membro |
 | Cotação | Busca de câmbio ao vivo (AwesomeAPI) com fallback fixo se a API falhar |
 | Login | Google OAuth (popup) ou e-mail/senha — mesmo leque do CashZ, ver [ARCHITECTURE.md](./ARCHITECTURE.md) seção 4 |

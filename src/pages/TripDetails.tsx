@@ -10,6 +10,7 @@ import { useSettlements } from '@/hooks/useSettlements';
 import { useTripBalances } from '@/hooks/useTripBalances';
 import { useUserProfiles } from '@/hooks/useUserProfiles';
 import { getMemberName, isGhostUid } from '@/lib/members';
+import { buildExpensesExportModel } from '@/lib/expensesExport';
 import { cn } from '@/lib/utils';
 import { addGhostMember, changeMemberRole, deleteTripCascade, leaveTripAsGhost, linkGhostToUser, removeMember, renameGhostMember, transferOwnership } from '@/services/trips';
 import { createInvite } from '@/services/invites';
@@ -30,6 +31,7 @@ import { ConfirmPurchaseDialog } from "@/components/trip/ConfirmPurchaseDialog";
 import { PurchaseChecklist } from "@/components/trip/PurchaseChecklist";
 import {
     Calendar,
+    FileDown,
     LogOut,
     Map,
     MoreHorizontal,
@@ -83,6 +85,7 @@ export default function TripDetails() {
     const [isDeleteTripOpen, setIsDeleteTripOpen] = useState(false);
     const [isLeaveTripOpen, setIsLeaveTripOpen] = useState(false);
     const [isEditTripOpen, setIsEditTripOpen] = useState(false);
+    const [isExportingExpenses, setIsExportingExpenses] = useState(false);
 
     const [filterCategory, setFilterCategory] = useState<string>('all');
     const [filterCurrency, setFilterCurrency] = useState<string>('all');
@@ -281,6 +284,33 @@ export default function TripDetails() {
         } catch (err) {
             console.error("Erro ao sair da viagem:", err);
             showError("Não foi possível sair da viagem. Tente novamente.");
+        }
+    };
+
+    // Exporta o que o usuário pode ver (buildExpensesExportModel aplica a mesma
+    // regra da tela: visualizador só enxerga o que participa), ignorando os
+    // filtros/ordenação da tabela — o PDF é o relatório completo.
+    const handleExportExpenses = async () => {
+        if (!trip || isExportingExpenses) return;
+        setIsExportingExpenses(true);
+        try {
+            const model = buildExpensesExportModel({
+                trip,
+                expenses,
+                settlements,
+                balances,
+                getName: (uid) => getMemberName(uid, trip, profiles),
+                viewerUid: user?.uid ?? null,
+                canViewAll: canEdit,
+            });
+            // jsPDF só é baixado aqui, na hora de exportar — fora do bundle inicial
+            const { downloadExpensesPdf } = await import('@/services/expensesPdf');
+            await downloadExpensesPdf(model);
+        } catch (err) {
+            console.error("Erro ao exportar gastos:", err);
+            showError("Não foi possível gerar o PDF de gastos.");
+        } finally {
+            setIsExportingExpenses(false);
         }
     };
 
@@ -490,14 +520,24 @@ export default function TripDetails() {
                         {formatDateBR(trip?.startDate)} — {formatDateBR(trip?.endDate)}
                     </div>
                 </div>
-                {canEdit && (
+                <div className="flex items-center gap-3">
                     <Button
-                        onClick={() => { setExpenseToEdit(undefined); setIsAddExpenseOpen(true); }}
-                        className="h-10 px-6 rounded-xl shadow-sm"
+                        variant="outline"
+                        onClick={handleExportExpenses}
+                        disabled={isExportingExpenses || expenses.length === 0}
+                        className="h-10 px-5 rounded-xl"
                     >
-                        <Plus className="w-4 h-4 mr-2" /> Nova despesa
+                        <FileDown className="w-4 h-4 mr-2" /> {isExportingExpenses ? 'Gerando...' : 'Exportar gastos'}
                     </Button>
-                )}
+                    {canEdit && (
+                        <Button
+                            onClick={() => { setExpenseToEdit(undefined); setIsAddExpenseOpen(true); }}
+                            className="h-10 px-6 rounded-xl shadow-sm"
+                        >
+                            <Plus className="w-4 h-4 mr-2" /> Nova despesa
+                        </Button>
+                    )}
+                </div>
             </div>
 
             {trip && (

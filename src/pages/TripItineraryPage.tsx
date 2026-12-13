@@ -7,11 +7,12 @@ import { useToast } from '@/context/ToastContext';
 import { addDays, differenceInDays, format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRightLeft, CalendarDays, ChevronLeft, CheckCircle2, Circle, Clock, Map, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowRightLeft, CalendarDays, FileDown, ChevronLeft, CheckCircle2, Circle, Clock, Map, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import type { Activity } from '@/types';
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/common/empty-state";
 import { deleteActivity, deleteAllActivities, toggleActivityComplete } from '@/services/activities';
+import { buildItineraryExportModel } from '@/lib/itineraryExport';
 import AddActivityDialog from '@/components/trip/AddActivityDialog';
 import { DayRouteMapDialog } from '@/components/trip/DayRouteMapDialog';
 import { MoveDayDialog } from '@/components/trip/MoveDayDialog';
@@ -45,6 +46,7 @@ export default function TripItineraryPage() {
     const [isDeleteAllOpen, setIsDeleteAllOpen] = useState(false);
     const [isMapOpen, setIsMapOpen] = useState(false);
     const [isMoveDayOpen, setIsMoveDayOpen] = useState(false);
+    const [isExporting, setIsExporting] = useState(false);
 
     const tripDays = useMemo(() => {
         if (!trip?.startDate || !trip?.endDate) return [];
@@ -87,6 +89,21 @@ export default function TripItineraryPage() {
         await toggleActivityComplete(id, currentStatus);
     };
 
+    const handleExportPdf = async () => {
+        if (!trip || isExporting) return;
+        setIsExporting(true);
+        try {
+            // jsPDF só é baixado aqui, na hora de exportar — fora do bundle inicial
+            const { downloadItineraryPdf } = await import('@/services/itineraryPdf');
+            await downloadItineraryPdf(buildItineraryExportModel(trip, activities));
+        } catch (err) {
+            console.error("Erro ao exportar roteiro:", err);
+            showError("Não foi possível gerar o PDF do roteiro.");
+        } finally {
+            setIsExporting(false);
+        }
+    };
+
     const handleDeleteConfirm = async () => {
         if (activityToDelete) {
             try {
@@ -121,24 +138,38 @@ export default function TripItineraryPage() {
                 da barra de status/gesture bar num PWA instalado. */}
             <header className="flex-shrink-0 bg-background border-b border-border pt-[calc(1.5rem+env(safe-area-inset-top))]">
                 <div className="max-w-3xl mx-auto px-6 flex items-center justify-between mb-6">
-                    <button onClick={() => navigate(`/trip/${tripId}`)} className="p-2 hover:bg-muted rounded-full text-muted-foreground hover:text-foreground transition-colors">
-                        <ChevronLeft className="w-5 h-5" />
-                    </button>
+                    <div className="w-20">
+                        <button onClick={() => navigate(`/trip/${tripId}`)} className="p-2 hover:bg-muted rounded-full text-muted-foreground hover:text-foreground transition-colors">
+                            <ChevronLeft className="w-5 h-5" />
+                        </button>
+                    </div>
                     <div className="text-center">
                         <h1 className="text-sm font-semibold text-foreground">{trip?.name}</h1>
                         <p className="text-xs text-primary font-medium mt-0.5">Roteiro da viagem</p>
                     </div>
-                    {canEdit && activities.length > 0 ? (
-                        <button
-                            onClick={() => setIsDeleteAllOpen(true)}
-                            className="w-9 h-9 flex items-center justify-center text-muted-foreground hover:text-destructive transition-colors"
-                            aria-label="Excluir roteiro inteiro"
-                        >
-                            <Trash2 className="w-4 h-4" />
-                        </button>
-                    ) : (
-                        <div className="w-9" />
-                    )}
+                    <div className="w-20 flex items-center justify-end">
+                        {activities.length > 0 && (
+                            <button
+                                onClick={handleExportPdf}
+                                disabled={isExporting}
+                                className="w-9 h-9 flex items-center justify-center text-muted-foreground hover:text-primary transition-colors disabled:opacity-50"
+                                aria-label="Exportar roteiro em PDF"
+                            >
+                                {isExporting
+                                    ? <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                                    : <FileDown className="w-4 h-4" />}
+                            </button>
+                        )}
+                        {canEdit && activities.length > 0 && (
+                            <button
+                                onClick={() => setIsDeleteAllOpen(true)}
+                                className="w-9 h-9 flex items-center justify-center text-muted-foreground hover:text-destructive transition-colors"
+                                aria-label="Excluir roteiro inteiro"
+                            >
+                                <Trash2 className="w-4 h-4" />
+                            </button>
+                        )}
+                    </div>
                 </div>
 
                 <div className="max-w-3xl mx-auto px-6 pt-4 overflow-x-auto scrollbar-none">

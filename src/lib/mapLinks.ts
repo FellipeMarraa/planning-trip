@@ -34,3 +34,9 @@ export function buildGoogleMapsRouteUrl(points: RoutePoint[]): string | null {
 
     return `https://www.google.com/maps/dir/?api=1&destination=${destination.lat},${destination.lng}&waypoints=${waypointsParam}`;
 }
+
+// Link pra abrir um único local no Google Maps (pino, sem rota) — usado no PDF
+// do roteiro, onde cada parada com coordenada ganha o próprio link.
+export function buildGoogleMapsPlaceUrl(point: RoutePoint): string {
+    return `https://www.google.com/maps/search/?api=1&query=${point.lat},${point.lng}`;
+}

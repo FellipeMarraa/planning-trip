@@ -28,4 +28,4 @@ Nenhuma lista do app hoje passa perto de precisar de `react-window`/`react-virtu
 
 ## 7. Bundle — pontos de atenção
 
-`framer-motion` e `recharts` são as duas dependências mais pesadas — já isoladas via lazy loading (seção 1). Ao adicionar uma lib nova de peso comparável, considerar o mesmo tratamento (lazy import na página que a usa) antes de importar no topo de um arquivo compartilhado.
+`framer-motion` e `recharts` são as duas dependências mais pesadas — já isoladas via lazy loading (seção 1). `jspdf` (exportação em PDF, ~130 kB gzip) segue esse mesmo padrão: `import()` dinâmico dentro do handler de exportar, nunca no topo (ver [ARCHITECTURE.md](./ARCHITECTURE.md) seção 8.4). Ao adicionar uma lib nova de peso comparável, considerar o mesmo tratamento (lazy import na página que a usa) antes de importar no topo de um arquivo compartilhado.

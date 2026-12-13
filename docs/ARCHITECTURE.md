@@ -124,6 +124,17 @@ Caso de uso real: o plano de um dia mudou (ex.: outra cidade) e o roteiro já mo
 - **Nunca sai do intervalo da viagem**: decisão do usuário — se a cascata chega ao último dia, ele não desce (não cria um dia a mais, não estende `endDate`); o que desceu do penúltimo se junta ao que já estava nele (`mergedIntoLastDay` no plano, o diálogo avisa). Nunca bloqueia.
 - Escrita em lotes de 500 (`BATCH_LIMIT`), não atômica entre lotes (mesmo aceite de `linkGhostToUser`); não há unicidade por dia, então falha parcial nunca perde dado. Sem mudança em `firestore.rules`: `update`/`create` de `activities` já exigem `canEdit`.
 
+## 8.4 Exportação em PDF (roteiro e gastos)
+
+Dois botões, mesmo desenho: "Exportar roteiro em PDF" (ícone no cabeçalho de `TripItineraryPage.tsx`, qualquer participante) e "Exportar gastos" (`TripDetails.tsx`, ao lado de "Nova despesa", qualquer papel). Gera o arquivo **no próprio navegador**, sem backend.
+
+- **Três camadas, como o resto do app**: modelo puro e testado (`lib/itineraryExport.ts`, `lib/expensesExport.ts` — ordem, totais, links, regra de visibilidade) → desenho (`services/itineraryPdf.ts`, `services/expensesPdf.ts`) → peças comuns (`services/pdfKit.ts`: página A4, paleta, capa, tabela com cabeçalho repetido, rodapé "Página X de Y"). Os desenhos ficam em `services/` por serem a "saída" do app (gravam um arquivo no aparelho), não porque escrevam no Firestore.
+- **`jspdf` é carregado por `import()` dinâmico** só no clique (chunk próprio de ~130 kB gzip, fora do bundle de entrada) — mesmo tratamento de peso de Recharts/Framer Motion (ver [PERFORMANCE.md](./PERFORMANCE.md)). Nenhuma leitura nova do Firestore: o PDF usa o que a tela já carregou (por isso o roteiro **não** lista participantes — exigiria um listener de perfil por pessoa).
+- **Roteiro**: capa com totais e resumo dos dias; por dia, atividades por horário com local, notas, coordenadas e link "Abrir no Google Maps" (`buildGoogleMapsPlaceUrl`, `mapLinks.ts`), mais o link da rota do dia quando há 2+ paradas localizadas. Atividade com `dateId` fora dos dias da viagem não é exportada.
+- **Gastos**: capa com total/comprado/pendente, por categoria (com %), por moeda (só se houver moeda estrangeira), saldo entre participantes, acertos e a lista completa (data, descrição, quem pagou, dividido entre, valor original e em R$, status, link de reserva só se `http(s)` via `parseBookingRef`). Ignora os filtros da tabela — é o relatório completo.
+- **Visibilidade do PDF = visibilidade da tela**: `buildExpensesExportModel` aplica a regra do `TripDetails` (visualizador só vê despesas em que participa, o próprio saldo e os próprios acertos; owner/editor vê tudo) — o PDF nunca mostra mais do que a tela. Comprovante (`receiptBase64`) não entra no PDF.
+- **Limite conhecido de fonte**: Helvetica padrão do PDF só cobre Latin-1 (acentos do português ok). Texto fora disso (kanji de um endereço no Japão, emoji nas notas) vira `?` — `sanitizeForPdf`. Moeda sai como código (`EUR 20,00`), nunca símbolo (`€` não existe na fonte). Sem mapa desenhado dentro do PDF: tiles do OSM não são feitos pra download em massa (ver seção 8.1) — o link do Google Maps cumpre o papel.
+
 ## 9. Convenções já validadas (siga-as)
 
 1. Ler é hook+`onSnapshot`; escrever é service. Não misturar.

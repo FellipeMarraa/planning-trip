@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildGoogleMapsRouteUrl } from './mapLinks';
+import { buildGoogleMapsPlaceUrl, buildGoogleMapsRouteUrl } from './mapLinks';
 
 describe('buildGoogleMapsRouteUrl', () => {
     it('retorna null pra lista vazia', () => {
@@ -32,5 +32,11 @@ describe('buildGoogleMapsRouteUrl', () => {
         expect(url).toContain('destination=11,11'); // último ponto, sempre preservado
         const waypointsParam = new URL(url!).searchParams.get('waypoints')!;
         expect(waypointsParam.split('|')).toHaveLength(8); // MAX_WAYPOINTS
+    });
+});
+
+describe('buildGoogleMapsPlaceUrl', () => {
+    it('monta o link de busca por coordenada', () => {
+        expect(buildGoogleMapsPlaceUrl({ lat: -23.55, lng: -46.63 })).toBe('https://www.google.com/maps/search/?api=1&query=-23.55,-46.63');
     });
 });
