@@ -5,6 +5,7 @@ import { addDoc, collection, deleteDoc, doc, serverTimestamp } from 'firebase/fi
 export interface CreateCurrencyLotInput {
     tripId: string;
     ownerUid: string;
+    kind: 'purchase' | 'balance';
     currency: string;
     amountPurchased: number;
     ratePaidBRL: number;

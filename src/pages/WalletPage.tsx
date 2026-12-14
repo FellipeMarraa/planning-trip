@@ -50,8 +50,13 @@ function CurrencySummaryCard({ summary, currency, lots, trip, profiles, onDelete
 
             <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
-                    <p className="text-muted-foreground">Comprado</p>
-                    <p className="text-sm font-medium text-foreground tabular-nums">{formatCurrency(summary.totalPurchased, currency)}</p>
+                    <p className="text-muted-foreground">Na carteira</p>
+                    <p className="text-sm font-medium text-foreground tabular-nums">{formatCurrency(summary.totalAvailable, currency)}</p>
+                    {summary.totalBalance > 0 && summary.totalPurchased > 0 && (
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                            Saldo {formatCurrency(summary.totalBalance, currency)} · Compras {formatCurrency(summary.totalPurchased, currency)}
+                        </p>
+                    )}
                     {isShared && (
                         <p className="text-[11px] text-muted-foreground mt-0.5">
                             {summary.purchasedByOwner.map((c) => `${getMemberName(c.ownerUid, trip, profiles)}: ${formatCurrency(c.amount, currency)}`).join(' · ')}
@@ -59,12 +64,17 @@ function CurrencySummaryCard({ summary, currency, lots, trip, profiles, onDelete
                     )}
                 </div>
                 <div>
-                    <p className="text-muted-foreground">Necessário</p>
+                    <p className="text-muted-foreground">Ainda necessário</p>
                     <p className="text-sm font-medium text-foreground tabular-nums">{formatCurrency(summary.totalNeeded, currency)}</p>
+                    {summary.totalSettled > 0 && (
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                            Já concluído: {formatCurrency(summary.totalSettled, currency)}
+                        </p>
+                    )}
                 </div>
             </div>
 
-            {summary.items.length > 0 && (
+            {(summary.items.length > 0 || summary.settledItems.length > 0) && (
                 <div>
                     <button
                         type="button"
@@ -72,7 +82,7 @@ function CurrencySummaryCard({ summary, currency, lots, trip, profiles, onDelete
                         className="flex items-center gap-1 text-xs text-primary hover:underline"
                     >
                         {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                        {expanded ? "Ocultar" : "Ver"} despesas ({summary.items.length})
+                        {expanded ? "Ocultar" : "Ver"} despesas ({summary.items.length + summary.settledItems.length})
                     </button>
                     {expanded && (
                         <ul className="mt-2 space-y-1">
@@ -80,6 +90,15 @@ function CurrencySummaryCard({ summary, currency, lots, trip, profiles, onDelete
                                 <li key={item.expenseId} className="flex items-center justify-between text-xs text-muted-foreground">
                                     <span className="truncate">{item.description}</span>
                                     <span className="tabular-nums shrink-0 ml-2">{formatCurrency(item.amountNeeded, currency)}</span>
+                                </li>
+                            ))}
+                            {summary.settledItems.map((item) => (
+                                <li key={item.expenseId} className="flex items-center justify-between text-xs text-muted-foreground/70">
+                                    <span className="truncate flex items-center gap-1">
+                                        <CheckCircle2 className="w-3 h-3 shrink-0 text-chart-2" />
+                                        <span className="truncate line-through">{item.description}</span>
+                                    </span>
+                                    <span className="tabular-nums shrink-0 ml-2 line-through">{formatCurrency(item.amountNeeded, currency)}</span>
                                 </li>
                             ))}
                         </ul>
@@ -93,7 +112,9 @@ function CurrencySummaryCard({ summary, currency, lots, trip, profiles, onDelete
                         <div key={lot.id} className="flex items-center justify-between text-xs">
                             <span className="text-muted-foreground">
                                 {isShared && `${getMemberName(lot.ownerUid, trip, profiles)} — `}
-                                {formatCurrency(lot.amountPurchased, currency)} a R$ {lot.ratePaidBRL.toFixed(2)} ({lot.purchaseDate})
+                                {lot.kind === 'balance'
+                                    ? `Saldo ${formatCurrency(lot.amountPurchased, currency)} (${lot.purchaseDate})`
+                                    : `${formatCurrency(lot.amountPurchased, currency)} a R$ ${lot.ratePaidBRL.toFixed(2)} (${lot.purchaseDate})`}
                             </span>
                             <button
                                 type="button"
@@ -172,7 +193,7 @@ function TripWalletSection({ trip, poolUids, profiles, declaredByMe, declaredToM
     declaredToMe: Set<string>;
     onDeclare: (toUid: string) => void;
     onRevoke: (toUid: string) => void;
-    onOpenLotForm: () => void;
+    onOpenLotForm: (mode: 'purchase' | 'balance') => void;
 }) {
     const { showError } = useToast();
     const { lots, error: lotsError } = useCurrencyLots(trip.id, poolUids);
@@ -199,9 +220,14 @@ function TripWalletSection({ trip, poolUids, profiles, declaredByMe, declaredToM
         <div className="bg-card border border-border rounded-3xl p-5 space-y-4">
             <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-foreground">{trip.name}</h2>
-                <Button size="sm" variant="outline" onClick={onOpenLotForm}>
-                    <Plus className="w-3.5 h-3.5 mr-1.5" /> Registrar compra
-                </Button>
+                <div className="flex flex-wrap justify-end gap-2">
+                    <Button size="sm" variant="outline" onClick={() => onOpenLotForm('balance')}>
+                        <Wallet className="w-3.5 h-3.5 mr-1.5" /> Adicionar saldo
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => onOpenLotForm('purchase')}>
+                        <Plus className="w-3.5 h-3.5 mr-1.5" /> Registrar compra
+                    </Button>
+                </div>
             </div>
 
             <ShareControl
@@ -215,7 +241,7 @@ function TripWalletSection({ trip, poolUids, profiles, declaredByMe, declaredToM
             />
 
             {summaries.length === 0 ? (
-                <p className="text-xs text-muted-foreground">Nenhuma compra registrada ainda pra essa viagem.</p>
+                <p className="text-xs text-muted-foreground">Nenhum saldo nem compra registrados ainda pra essa viagem.</p>
             ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {summaries.map((summary) => (
@@ -240,7 +266,7 @@ export default function WalletPage() {
     const navigate = useNavigate();
     const { trips, loading: tripsLoading } = useUserTrips();
     const { declaredByMe, declaredToMe } = useWalletShares();
-    const [lotFormTripId, setLotFormTripId] = useState<string | null>(null);
+    const [lotForm, setLotForm] = useState<{ tripId: string; mode: 'purchase' | 'balance' } | null>(null);
 
     // Carteira só faz sentido pra viagem com moeda de referência estrangeira
     // — viagem BRL não tem conceito de "comprar moeda antes", mesmo que
@@ -297,7 +323,7 @@ export default function WalletPage() {
                     <Wallet className="w-5 h-5 text-primary" /> Carteira de câmbio
                 </h1>
                 <p className="text-sm text-muted-foreground mt-1">
-                    Planejamento pessoal — quanto você já comprou de cada moeda vs. quanto a sua cota nas despesas em moeda estrangeira precisa. Não afeta a divisão de gastos com o grupo.
+                    Planejamento pessoal — quanto você tem de cada moeda (saldo + compras) vs. quanto a sua cota nas despesas em moeda estrangeira ainda precisa. Despesas já concluídas não entram no que falta. Não afeta a divisão de gastos com o grupo.
                 </p>
             </div>
 
@@ -317,15 +343,16 @@ export default function WalletPage() {
                         declaredToMe={declaredToMeSet}
                         onDeclare={(toUid) => handleDeclare(trip.id, toUid)}
                         onRevoke={(toUid) => handleRevoke(trip.id, toUid)}
-                        onOpenLotForm={() => setLotFormTripId(trip.id)}
+                        onOpenLotForm={(mode) => setLotForm({ tripId: trip.id, mode })}
                     />
                 );
             })}
 
             <CurrencyLotForm
-                open={!!lotFormTripId}
-                onOpenChange={(open) => !open && setLotFormTripId(null)}
-                tripId={lotFormTripId || ''}
+                open={!!lotForm}
+                onOpenChange={(open) => !open && setLotForm(null)}
+                tripId={lotForm?.tripId || ''}
+                mode={lotForm?.mode || 'purchase'}
                 ownerUid={user.uid}
                 ownerLabel="você"
             />

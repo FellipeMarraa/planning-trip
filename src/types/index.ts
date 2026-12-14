@@ -62,8 +62,11 @@ export interface CurrencyLot {
     tripId: string;
     ownerUid: string;        // dono do lote — uid real ou ghost_*
     currency: string;        // mesmo CurrencyCode de lib/currencies.ts
-    amountPurchased: number; // quanto foi comprado nesse lote
-    ratePaidBRL: number;     // R$ por unidade, pago de verdade nesse lote (informativo)
+    // 'balance' = saldo que a pessoa já tinha em mãos (não foi comprado agora, sem cotação);
+    // ausente/'purchase' = compra de câmbio (lotes anteriores a esse campo são sempre compra).
+    kind?: 'purchase' | 'balance';
+    amountPurchased: number; // quanto entrou na carteira nesse lote (compra ou saldo)
+    ratePaidBRL: number;     // R$ por unidade, pago de verdade nesse lote (informativo; 0 em 'balance')
     purchaseDate: string;    // yyyy-MM-dd
     createdAt: number;
 }

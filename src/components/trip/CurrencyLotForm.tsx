@@ -18,11 +18,13 @@ interface CurrencyLotFormProps {
     tripId: string;
     ownerUid: string;
     ownerLabel: string;
+    mode: 'purchase' | 'balance';
 }
 
 const nowDate = () => format(new Date(), 'yyyy-MM-dd');
 
-export function CurrencyLotForm({ open, onOpenChange, tripId, ownerUid, ownerLabel }: CurrencyLotFormProps) {
+export function CurrencyLotForm({ open, onOpenChange, tripId, ownerUid, ownerLabel, mode }: CurrencyLotFormProps) {
+    const isBalance = mode === 'balance';
     const { showError } = useToast();
     const [loading, setLoading] = useState(false);
     const [currency, setCurrency] = useState<CurrencyCode>('EUR');
@@ -34,18 +36,26 @@ export function CurrencyLotForm({ open, onOpenChange, tripId, ownerUid, ownerLab
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (amountPurchased <= 0 || ratePaidBRL <= 0) return;
+        if (amountPurchased <= 0 || (!isBalance && ratePaidBRL <= 0)) return;
 
         setLoading(true);
         try {
-            await createCurrencyLot({ tripId, ownerUid, currency, amountPurchased, ratePaidBRL, purchaseDate });
+            await createCurrencyLot({
+                tripId,
+                ownerUid,
+                kind: mode,
+                currency,
+                amountPurchased,
+                ratePaidBRL: isBalance ? 0 : ratePaidBRL,
+                purchaseDate,
+            });
             setAmountPurchased(0);
             setRatePaidBRL(0);
             setPurchaseDate(nowDate());
             onOpenChange(false);
         } catch (error) {
-            console.error('Erro ao registrar compra de câmbio:', error);
-            showError('Não foi possível registrar a compra.');
+            console.error('Erro ao registrar na carteira de câmbio:', error);
+            showError(isBalance ? 'Não foi possível adicionar o saldo.' : 'Não foi possível registrar a compra.');
         } finally {
             setLoading(false);
         }
@@ -57,12 +67,16 @@ export function CurrencyLotForm({ open, onOpenChange, tripId, ownerUid, ownerLab
                 <form onSubmit={handleSubmit}>
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <Wallet className="w-4 h-4 text-primary" /> Registrar compra de câmbio
+                            <Wallet className="w-4 h-4 text-primary" /> {isBalance ? 'Adicionar saldo da carteira' : 'Registrar compra de câmbio'}
                         </DialogTitle>
                     </DialogHeader>
 
                     <div className="grid gap-4 py-4">
-                        <p className="text-xs text-muted-foreground">Pra {ownerLabel}. Só um registro de planejamento — não afeta a divisão de gastos da viagem.</p>
+                        <p className="text-xs text-muted-foreground">
+                            Pra {ownerLabel}. {isBalance
+                                ? 'Dinheiro que você já tem em mãos. Soma com as compras registradas — informe só o que ainda não está registrado como compra.'
+                                : 'Soma ao saldo da carteira.'} Só um registro de planejamento — não afeta a divisão de gastos da viagem.
+                        </p>
 
                         <div className="grid gap-2">
                             <Label>Moeda</Label>
@@ -78,9 +92,9 @@ export function CurrencyLotForm({ open, onOpenChange, tripId, ownerUid, ownerLab
                             </Select>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className={isBalance ? "grid gap-4" : "grid grid-cols-2 gap-4"}>
                             <div className="grid gap-2">
-                                <Label>Valor comprado ({currency})</Label>
+                                <Label>{isBalance ? `Saldo atual (${currency})` : `Valor comprado (${currency})`}</Label>
                                 <MoneyInput
                                     className="h-10"
                                     value={amountPurchased}
@@ -88,20 +102,22 @@ export function CurrencyLotForm({ open, onOpenChange, tripId, ownerUid, ownerLab
                                     required
                                 />
                             </div>
-                            <div className="grid gap-2">
-                                <Label>Cotação paga (R$)</Label>
-                                <MoneyInput
-                                    className="h-10"
-                                    prefix="R$"
-                                    value={ratePaidBRL}
-                                    onValueChange={setRatePaidBRL}
-                                    required
-                                />
-                            </div>
+                            {!isBalance && (
+                                <div className="grid gap-2">
+                                    <Label>Cotação paga (R$)</Label>
+                                    <MoneyInput
+                                        className="h-10"
+                                        prefix="R$"
+                                        value={ratePaidBRL}
+                                        onValueChange={setRatePaidBRL}
+                                        required
+                                    />
+                                </div>
+                            )}
                         </div>
 
                         <div className="grid gap-2">
-                            <Label>Data da compra</Label>
+                            <Label>{isBalance ? 'Data' : 'Data da compra'}</Label>
                             <Input
                                 type="date"
                                 className="h-10"
@@ -114,9 +130,9 @@ export function CurrencyLotForm({ open, onOpenChange, tripId, ownerUid, ownerLab
 
                     <DialogFooter>
                         <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancelar</Button>
-                        <Button type="submit" disabled={loading || amountPurchased <= 0 || ratePaidBRL <= 0}>
+                        <Button type="submit" disabled={loading || amountPurchased <= 0 || (!isBalance && ratePaidBRL <= 0)}>
                             {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                            Registrar
+                            {isBalance ? 'Adicionar' : 'Registrar'}
                         </Button>
                     </DialogFooter>
                 </form>
