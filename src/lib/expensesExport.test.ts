@@ -108,3 +108,19 @@ describe('formatMoney / describeBalance', () => {
         expect(describeBalance(-10)).toBe('owe');
     });
 });
+
+describe('buildExpensesExportModel com despesa incompleta', () => {
+    it('usa defaults em vez de deixar campo ausente/nulo chegar ao PDF', () => {
+        const broken = exp('x', {
+            category: undefined, currency: undefined, description: undefined, paidBy: undefined,
+            participants: undefined, bookingRef: 123,
+        } as unknown as Partial<Expense>);
+
+        const model = buildExpensesExportModel({ ...base, viewerUid: 'u1', canViewAll: true, expenses: [broken] });
+
+        expect(model.categories[0].category).toBe('Outros');
+        expect(model.expenses[0]).toMatchObject({
+            description: 'Sem descrição', currency: 'BRL', paidByName: 'Desconhecido', participantNames: [], bookingRef: null,
+        });
+    });
+});

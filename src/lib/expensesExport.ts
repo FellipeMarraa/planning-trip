@@ -100,12 +100,27 @@ export function describeBalance(balance: number): 'receive' | 'owe' | 'even' {
     return 'even';
 }
 
-export function buildExpensesExportModel(input: ExpensesExportInput): ExpensesExportModel {
-    const { trip, settlements, balances, getName, viewerUid, canViewAll } = input;
+// Despesa vem direto do Firestore: documentos antigos ou criados por outro fluxo
+// podem não ter category/currency/description (ou ter null). Um campo faltando
+// não pode derrubar o PDF inteiro — cai no mesmo default que a tela usa.
+function normalizeExpense(e: Expense): Expense {
+    return {
+        ...e,
+        description: e.description || 'Sem descrição',
+        category: e.category || 'Outros',
+        currency: e.currency || 'BRL',
+        participants: Array.isArray(e.participants) ? e.participants : [],
+    };
+}
 
+export function buildExpensesExportModel(input: ExpensesExportInput): ExpensesExportModel {
+    const { trip, settlements, balances, viewerUid, canViewAll } = input;
+    const getName = (uid: string) => (uid ? input.getName(uid) : 'Desconhecido');
+
+    const allExpenses = input.expenses.map(normalizeExpense);
     const visible = canViewAll
-        ? input.expenses
-        : input.expenses.filter((e) => viewerUid && (e.participants || []).includes(viewerUid));
+        ? allExpenses
+        : allExpenses.filter((e) => viewerUid && e.participants.includes(viewerUid));
 
     let purchasedBRL = 0;
     let pendingBRL = 0;
@@ -168,12 +183,12 @@ export function buildExpensesExportModel(input: ExpensesExportInput): ExpensesEx
             description: e.description,
             category: e.category,
             paidByName: getName(e.paidBy),
-            participantNames: (e.participants || []).map(getName),
+            participantNames: e.participants.map(getName),
             amountOriginal: Number(e.amountOriginal) || 0,
             currency: e.currency,
             amountBRL: Number(e.amountBRL) || 0,
             purchased: isPurchased(e),
-            bookingRef: parseBookingRef(e.bookingRef),
+            bookingRef: parseBookingRef(typeof e.bookingRef === 'string' ? e.bookingRef : null),
         }));
 
     return {

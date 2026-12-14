@@ -30,9 +30,9 @@ const PUNCTUATION: Record<string, string> = {
     '–': '-', '—': '-', '‘': "'", '’': "'", '“': '"', '”': '"', '…': '...', '•': '-', '→': '->',
 };
 
-export function sanitizeForPdf(text: string): string {
+export function sanitizeForPdf(text: string | null | undefined): string {
     let out = '';
-    for (const ch of text.normalize('NFC')) {
+    for (const ch of String(text ?? '').normalize('NFC')) {
         if (ch.length === 1 && ch.charCodeAt(0) <= 255) { out += ch; continue; }
         if (PUNCTUATION[ch]) { out += PUNCTUATION[ch]; continue; }
         const base = ch.normalize('NFD')[0];
@@ -184,7 +184,8 @@ const SUB_LH = 3.6;
 const LINK_LH = 4;
 
 function asCell(c: TableCell | string): TableCell {
-    return typeof c === 'string' ? { text: c } : c;
+    if (typeof c === 'string') return { text: c };
+    return c ?? { text: '' };
 }
 
 function drawTableHeader(w: Writer, columns: TableColumn[]) {
