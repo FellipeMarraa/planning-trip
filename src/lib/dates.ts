@@ -23,6 +23,25 @@ export function formatDateTimeBR(value: string | undefined): string {
     }
 }
 
+// `createdAt` vem de `serverTimestamp()` (ver services/settlements.ts), então
+// lido do Firestore é um Timestamp (`toMillis()`), não o `number` que o tipo
+// declara — e é null no snapshot local antes do servidor confirmar. Aceita
+// número/Date/Timestamp e nunca lança: valor ausente ou inválido vira o
+// placeholder (new Date(Timestamp) é Invalid Date e `format` joga RangeError).
+export function formatCreatedAtBR(value: unknown): string {
+    const placeholder = '--/--/----';
+    let millis: unknown = value;
+    if (value && typeof value === 'object') {
+        const v = value as { toMillis?: () => number; seconds?: number };
+        if (typeof v.toMillis === 'function') millis = v.toMillis();
+        else if (typeof v.seconds === 'number') millis = v.seconds * 1000;
+        else if (value instanceof Date) millis = value.getTime();
+    }
+    if (typeof millis !== 'number' || !millis) return placeholder;
+    const date = new Date(millis);
+    return Number.isNaN(date.getTime()) ? placeholder : format(date, 'dd/MM/yyyy');
+}
+
 export type TripCountdownStatus = 'upcoming' | 'ongoing' | 'finished';
 
 export interface TripCountdown {

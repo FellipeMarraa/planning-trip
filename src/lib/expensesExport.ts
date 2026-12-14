@@ -3,9 +3,8 @@
 // Aplica aqui a mesma regra de visibilidade da tela (TripDetails): quem só
 // visualiza enxerga as despesas em que participa, o próprio saldo e os próprios
 // acertos — o PDF nunca pode mostrar mais do que a tela mostra.
-import { format } from 'date-fns';
 import type { Expense, Settlement, Trip } from '@/types';
-import { formatDateBR } from '@/lib/dates';
+import { formatCreatedAtBR, formatDateBR } from '@/lib/dates';
 import { isPurchased } from '@/lib/purchaseStatus';
 import { parseBookingRef, type ParsedBookingRef } from '@/lib/bookingRef';
 
@@ -207,7 +206,7 @@ export function buildExpensesExportModel(input: ExpensesExportInput): ExpensesEx
         currencies,
         balances: balanceRows,
         settlements: visibleSettlements.map((s) => ({
-            dateLabel: s.createdAt ? format(new Date(s.createdAt), 'dd/MM/yyyy') : '--/--/----',
+            dateLabel: formatCreatedAtBR(s.createdAt),
             fromName: getName(s.from),
             toName: getName(s.to),
             amount: Number(s.amount) || 0,

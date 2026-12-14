@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { compareTripsByProximity } from './dates';
+import { compareTripsByProximity, formatCreatedAtBR } from './dates';
 import { formatISO } from 'date-fns';
 
 function daysFromNow(n: number): string {
@@ -40,5 +40,28 @@ describe('compareTripsByProximity', () => {
         const endingLater = trip(-3, 10);
         const sorted = [endingLater, endingSoon].sort(compareTripsByProximity);
         expect(sorted).toEqual([endingSoon, endingLater]);
+    });
+});
+
+describe('formatCreatedAtBR', () => {
+    const ms = new Date(2026, 5, 15, 12, 0).getTime();
+
+    it('número em ms', () => {
+        expect(formatCreatedAtBR(ms)).toBe('15/06/2026');
+    });
+
+    it('Timestamp do Firestore (toMillis) — o que serverTimestamp() vira ao ler', () => {
+        expect(formatCreatedAtBR({ toMillis: () => ms })).toBe('15/06/2026');
+        expect(formatCreatedAtBR({ seconds: ms / 1000, nanoseconds: 0 })).toBe('15/06/2026');
+    });
+
+    it('Date', () => {
+        expect(formatCreatedAtBR(new Date(ms))).toBe('15/06/2026');
+    });
+
+    it('ausente ou inválido vira placeholder, nunca lança', () => {
+        for (const v of [undefined, null, 0, NaN, 'x', {}, new Date('x')]) {
+            expect(formatCreatedAtBR(v)).toBe('--/--/----');
+        }
     });
 });

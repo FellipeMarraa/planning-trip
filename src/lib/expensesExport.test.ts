@@ -73,6 +73,17 @@ describe('buildExpensesExportModel', () => {
         expect(model.scopeNote).toBeNull();
     });
 
+    it('acerto com createdAt como Timestamp do Firestore ou inválido não quebra (RangeError: Invalid time value)', () => {
+        const settlements = [
+            { id: 's1', tripId: 't1', from: 'u2', to: 'u1', amount: 10, createdAt: { toMillis: () => 1700000000000 } },
+            { id: 's2', tripId: 't1', from: 'u2', to: 'u1', amount: 5, createdAt: { foo: 'bar' } },
+        ] as unknown as Settlement[];
+        const model = buildExpensesExportModel({ ...base, settlements, viewerUid: 'u1', canViewAll: true, expenses: [exp('a')] });
+
+        expect(model.settlements).toHaveLength(2);
+        expect(model.settlements[1].dateLabel).toBe('--/--/----');
+    });
+
     it('ordena despesas por data (sem data por último) e resolve nomes e reserva', () => {
         const model = buildExpensesExportModel({
             ...base, viewerUid: 'u1', canViewAll: true,
