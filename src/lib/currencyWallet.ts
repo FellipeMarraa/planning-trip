@@ -21,6 +21,7 @@ export interface WalletCurrencySummary {
     totalNeeded: number;    // só despesas AINDA pendentes (não compradas)
     totalSettled: number;   // despesas já concluídas (compradas) — abatidas do necessário
     shortfall: number;      // max(0, totalNeeded - totalAvailable)
+    surplus: number;        // max(0, totalAvailable - totalNeeded) — o que sobra depois das pendentes
     items: WalletDemandItem[];        // pendentes
     settledItems: WalletDemandItem[]; // concluídas
     purchasedByOwner: WalletOwnerContribution[]; // saldo + compras por dono, pra carteira compartilhada (ver lib/walletShares.ts)
@@ -93,6 +94,7 @@ export function summarizeWalletDemand(lots: CurrencyLot[], walletExpenses: Expen
             totalNeeded,
             totalSettled: sumAmounts(settledItems),
             shortfall: Math.max(0, totalNeeded - totalAvailable),
+            surplus: Math.max(0, totalAvailable - totalNeeded),
             items,
             settledItems,
             purchasedByOwner,

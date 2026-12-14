@@ -88,6 +88,7 @@ describe('summarizeWalletDemand', () => {
             totalNeeded: 50,
             totalSettled: 0,
             shortfall: 0,
+            surplus: 50,
             items: [{ expenseId: 'exp1', description: 'Jantar', amountNeeded: 50 }],
             settledItems: [],
             purchasedByOwner: [{ ownerUid: 'u1', amount: 100 }],
@@ -160,6 +161,7 @@ describe('summarizeWalletDemand', () => {
             totalNeeded: 0,
             totalSettled: 0,
             shortfall: 0,
+            surplus: 30,
             items: [],
             settledItems: [],
             purchasedByOwner: [{ ownerUid: 'u1', amount: 30 }],
@@ -202,6 +204,7 @@ describe('summarizeWalletDemand', () => {
         expect(result[0].totalPurchased).toBe(150);
         expect(result[0].totalAvailable).toBe(350);
         expect(result[0].shortfall).toBe(150);
+        expect(result[0].surplus).toBe(0);
         expect(result[0].purchasedByOwner).toEqual([{ ownerUid: 'u1', amount: 350 }]);
     });
 

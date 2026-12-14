@@ -44,7 +44,9 @@ function CurrencySummaryCard({ summary, currency, lots, trip, profiles, onDelete
                     covered ? "bg-chart-2/15 text-chart-2" : "bg-amber-500/15 text-amber-600"
                 )}>
                     {covered ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
-                    {covered ? "Coberto" : `Faltam ${formatCurrency(summary.shortfall, currency)}`}
+                    {covered
+                        ? (summary.surplus > 0 ? `Coberto · sobram ${formatCurrency(summary.surplus, currency)}` : "Coberto")
+                        : `Faltam ${formatCurrency(summary.shortfall, currency)}`}
                 </div>
             </div>
 
@@ -64,7 +66,7 @@ function CurrencySummaryCard({ summary, currency, lots, trip, profiles, onDelete
                     )}
                 </div>
                 <div>
-                    <p className="text-muted-foreground">Ainda necessário</p>
+                    <p className="text-muted-foreground">Despesas pendentes</p>
                     <p className="text-sm font-medium text-foreground tabular-nums">{formatCurrency(summary.totalNeeded, currency)}</p>
                     {summary.totalSettled > 0 && (
                         <p className="text-[11px] text-muted-foreground mt-0.5">
@@ -323,7 +325,7 @@ export default function WalletPage() {
                     <Wallet className="w-5 h-5 text-primary" /> Carteira de câmbio
                 </h1>
                 <p className="text-sm text-muted-foreground mt-1">
-                    Planejamento pessoal — quanto você tem de cada moeda (saldo + compras) vs. quanto a sua cota nas despesas em moeda estrangeira ainda precisa. Despesas já concluídas não entram no que falta. Não afeta a divisão de gastos com o grupo.
+                    Planejamento pessoal — quanto você tem de cada moeda (saldo + compras) vs. a sua cota nas despesas pendentes em moeda estrangeira. Despesas já concluídas não entram no que falta. Não afeta a divisão de gastos com o grupo.
                 </p>
             </div>
 
