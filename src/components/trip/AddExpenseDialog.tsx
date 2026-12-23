@@ -8,14 +8,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/common/money-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Camera, Check, Loader2, Sparkles, X } from "lucide-react";
+import { Camera, Check, FileText, Loader2, Sparkles, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { getMemberName } from "@/lib/members";
 import { cn } from "@/lib/utils";
 import { CURRENCIES, type CurrencyCode } from "@/lib/currencies";
 import { EXPENSE_CATEGORIES } from "@/lib/categories";
-import { resizeReceiptToBase64 } from "@/lib/image";
+import { isPdfDataUri, processReceiptFile } from "@/lib/image";
 import { BOOKING_REF_MAX_LENGTH, normalizeBookingRef } from "@/lib/bookingRef";
 import type { Expense, Trip, UserProfile } from '@/types';
 
@@ -94,11 +94,11 @@ export default function AddExpenseDialog({ open, onOpenChange, trip, profiles, r
 
         setProcessingReceipt(true);
         try {
-            const base64 = await resizeReceiptToBase64(file);
+            const base64 = await processReceiptFile(file);
             setFormData((prev) => ({ ...prev, receiptBase64: base64 }));
         } catch (error) {
             console.error('Erro ao processar comprovante:', error);
-            showError(error instanceof Error ? error.message : 'Não foi possível processar a imagem.');
+            showError(error instanceof Error ? error.message : 'Não foi possível processar o arquivo.');
         } finally {
             setProcessingReceipt(false);
         }
@@ -335,17 +335,24 @@ export default function AddExpenseDialog({ open, onOpenChange, trip, profiles, r
                             <input
                                 ref={receiptInputRef}
                                 type="file"
-                                accept="image/*"
+                                accept="image/*,application/pdf,.pdf"
                                 hidden
                                 onChange={handleReceiptChange}
                             />
                             {formData.receiptBase64 ? (
                                 <div className="relative w-fit">
-                                    <img
-                                        src={formData.receiptBase64}
-                                        alt="Comprovante"
-                                        className="h-24 w-24 object-cover rounded-xl border border-border"
-                                    />
+                                    {isPdfDataUri(formData.receiptBase64) ? (
+                                        <div className="h-24 w-24 rounded-xl border border-border bg-muted/40 flex flex-col items-center justify-center gap-1 text-muted-foreground">
+                                            <FileText className="h-8 w-8 text-primary" />
+                                            <span className="text-xs font-medium">PDF</span>
+                                        </div>
+                                    ) : (
+                                        <img
+                                            src={formData.receiptBase64}
+                                            alt="Comprovante"
+                                            className="h-24 w-24 object-cover rounded-xl border border-border"
+                                        />
+                                    )}
                                     <button
                                         type="button"
                                         onClick={() => setFormData({...formData, receiptBase64: null})}
@@ -368,7 +375,7 @@ export default function AddExpenseDialog({ open, onOpenChange, trip, profiles, r
                                     ) : (
                                         <Camera className="mr-2 h-4 w-4" />
                                     )}
-                                    Anexar foto
+                                    Anexar foto ou PDF
                                 </Button>
                             )}
                         </div>

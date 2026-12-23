@@ -54,9 +54,46 @@ export async function resizeReceiptToBase64(file: File, maxDimension = 1280, qua
 
     // Defensivo: folga sob o limite de 1MB por documento do Firestore
     // (a despesa tem outros campos além do comprovante).
-    if (dataUrl.length > 700_000) {
+    if (dataUrl.length > RECEIPT_MAX_DATA_URI_LENGTH) {
         throw new Error('Imagem processada ficou grande demais. Tente outra foto ou uma com menos detalhe.');
     }
 
     return dataUrl;
+}
+
+// Teto do data URI do comprovante (imagem ou PDF): folga sob o 1MB por
+// documento do Firestore. Base64 infla ~33%, então PDF aceita ~500KB.
+const RECEIPT_MAX_DATA_URI_LENGTH = 700_000;
+
+const PDF_DATA_URI_PREFIX = 'data:application/pdf;base64,';
+
+export function isPdfDataUri(value: string | null | undefined): boolean {
+    return !!value && value.startsWith(PDF_DATA_URI_PREFIX);
+}
+
+function isPdfFile(file: File): boolean {
+    return file.type === 'application/pdf' || (!file.type && file.name.toLowerCase().endsWith('.pdf'));
+}
+
+function readAsDataUri(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(new Error('Não foi possível ler o arquivo.'));
+        reader.readAsDataURL(file);
+    });
+}
+
+// Comprovante pode ser imagem (redimensionada) ou PDF (gravado como veio —
+// não dá pra comprimir no client, então só valida o tamanho).
+export async function processReceiptFile(file: File): Promise<string> {
+    if (!isPdfFile(file)) return resizeReceiptToBase64(file);
+
+    const dataUrl = await readAsDataUri(file);
+    // Alguns browsers devolvem application/octet-stream quando o type vem vazio.
+    const normalized = dataUrl.replace(/^data:[^;,]*;base64,/, PDF_DATA_URI_PREFIX);
+    if (normalized.length > RECEIPT_MAX_DATA_URI_LENGTH) {
+        throw new Error('PDF grande demais (máx. ~500 KB). Comprima o arquivo ou anexe uma foto.');
+    }
+    return normalized;
 }
