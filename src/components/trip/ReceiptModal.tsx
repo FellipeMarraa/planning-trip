@@ -1,10 +1,12 @@
 // src/components/trip/ReceiptModal.tsx
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { ExternalLink, Receipt } from "lucide-react";
+import { ExternalLink, FileText, Loader2, Receipt } from "lucide-react";
 import { isPdfDataUri } from "@/lib/image";
-import type { Expense } from '@/types';
+import { hasReceipts } from "@/lib/receipts";
+import { fetchExpenseReceipts } from "@/services/expenses";
+import type { Expense, ExpenseReceipt } from '@/types';
 
 interface ReceiptModalProps {
     open: boolean;
@@ -12,8 +14,8 @@ interface ReceiptModalProps {
     expense: Expense | null;
 }
 
-// Data URI em iframe/nova aba é bloqueado por vários browsers (e navegar
-// direto pra data: no topo é bloqueado no Chrome) — Blob URL funciona nos dois.
+// Data URI em nova aba é bloqueado por vários browsers (navegar direto pra
+// data: no topo é bloqueado no Chrome) — Blob URL funciona.
 function dataUriToBlobUrl(dataUri: string): string {
     const binary = atob(dataUri.slice(dataUri.indexOf(',') + 1));
     const bytes = new Uint8Array(binary.length);
@@ -21,47 +23,95 @@ function dataUriToBlobUrl(dataUri: string): string {
     return URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
 }
 
-function PdfReceiptViewer({ dataUri, title }: { dataUri: string; title: string }) {
-    const iframeRef = useRef<HTMLIFrameElement>(null);
-    const linkRef = useRef<HTMLAnchorElement>(null);
+interface ViewerItem {
+    key: string;
+    data: string;
+    name?: string;
+}
 
-    // Blob URL é recurso externo ao React: criado e revogado aqui, aplicado via
-    // ref (sem estado) pra não re-renderizar à toa.
-    useEffect(() => {
-        let url: string;
+function PdfReceiptCard({ item, index }: { item: ViewerItem; index: number }) {
+    const blobUrlRef = useRef<string | null>(null);
+
+    // Abre o PDF em nova aba (o viewer nativo do browser mostra o QR em tela
+    // cheia e permite baixar). O Blob URL não é revogado aqui de propósito:
+    // a aba aberta precisa dele pra recarregar/baixar mesmo depois de fechar
+    // este modal; o browser libera tudo quando o app é descarregado.
+    const openPdf = () => {
         try {
-            url = dataUriToBlobUrl(dataUri);
+            blobUrlRef.current ??= dataUriToBlobUrl(item.data);
+            window.open(blobUrlRef.current, '_blank', 'noopener');
         } catch (error) {
             console.error('Erro ao abrir PDF do comprovante:', error);
-            return;
         }
-        if (iframeRef.current) iframeRef.current.src = url;
-        if (linkRef.current) linkRef.current.href = url;
-        return () => URL.revokeObjectURL(url);
-    }, [dataUri]);
+    };
 
     return (
-        <div className="p-4 flex-1 min-h-0 flex flex-col gap-3 bg-muted/20">
-            <iframe
-                ref={iframeRef}
-                title={title}
-                className="w-full h-[60vh] rounded-xl border border-border bg-background"
-            />
-            {/* Mobile (iOS/Android) não renderiza PDF em iframe — o botão é o caminho garantido. */}
-            <Button asChild variant="outline" size="sm" className="self-center">
-                <a ref={linkRef} target="_blank" rel="noopener noreferrer">
-                    <ExternalLink className="mr-2 h-4 w-4" />
-                    Abrir PDF em nova aba
-                </a>
+        <div className="w-full rounded-xl border border-border bg-background p-4 flex items-center gap-3">
+            <div className="p-2 bg-primary/10 rounded-lg flex-shrink-0">
+                <FileText className="w-5 h-5 text-primary" />
+            </div>
+            <p className="text-sm font-medium text-foreground truncate flex-1 min-w-0">{item.name || `Comprovante ${index + 1} (PDF)`}</p>
+            <Button type="button" variant="outline" size="sm" onClick={openPdf} className="flex-shrink-0">
+                <ExternalLink className="mr-2 h-4 w-4" />
+                Abrir
             </Button>
         </div>
     );
 }
 
-export function ReceiptModal({ open, onOpenChange, expense }: ReceiptModalProps) {
-    if (!expense || !expense.receiptBase64) return null;
+// Montado só enquanto o modal está aberto: lê a subcoleção uma vez (getDocs,
+// sem listener) e junta ao comprovante legado do próprio doc.
+function ReceiptViewer({ expense }: { expense: Expense }) {
+    const needsFetch = (expense.receiptCount ?? 0) > 0;
+    const [saved, setSaved] = useState<ExpenseReceipt[] | null>(null);
+    const [failed, setFailed] = useState(false);
 
-    const title = `Comprovante de ${expense.description}`;
+    useEffect(() => {
+        if (!needsFetch) return;
+        let cancelled = false;
+        fetchExpenseReceipts(expense.id)
+            .then((receipts) => { if (!cancelled) setSaved(receipts); })
+            .catch((error) => {
+                console.error('Erro ao carregar comprovantes:', error);
+                if (!cancelled) setFailed(true);
+            });
+        return () => { cancelled = true; };
+    }, [expense.id, needsFetch]);
+
+    const items: ViewerItem[] = [
+        ...(expense.receiptBase64 ? [{ key: 'legacy', data: expense.receiptBase64 }] : []),
+        ...(saved ?? []).map((r) => ({ key: r.id, data: r.data, name: r.name })),
+    ];
+    const loading = needsFetch && saved === null && !failed;
+
+    return (
+        <div className="p-4 overflow-auto flex-1 min-h-0 flex flex-col items-center gap-4 bg-muted/20">
+            {items.map((item, index) =>
+                isPdfDataUri(item.data) ? (
+                    <PdfReceiptCard key={item.key} item={item} index={index} />
+                ) : (
+                    <img
+                        key={item.key}
+                        src={item.data}
+                        alt={`Comprovante ${index + 1} de ${expense.description}`}
+                        className="max-w-full rounded-xl border border-border"
+                    />
+                )
+            )}
+            {loading && (
+                <p className="text-sm text-muted-foreground flex items-center gap-2 py-4">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Carregando anexos...
+                </p>
+            )}
+            {failed && (
+                <p className="text-sm text-destructive text-center py-4">Não foi possível carregar os comprovantes. Tente novamente.</p>
+            )}
+        </div>
+    );
+}
+
+export function ReceiptModal({ open, onOpenChange, expense }: ReceiptModalProps) {
+    if (!expense || !hasReceipts(expense)) return null;
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -75,17 +125,7 @@ export function ReceiptModal({ open, onOpenChange, expense }: ReceiptModalProps)
                     </div>
                 </DialogHeader>
 
-                {isPdfDataUri(expense.receiptBase64) ? (
-                    <PdfReceiptViewer dataUri={expense.receiptBase64} title={title} />
-                ) : (
-                    <div className="p-4 overflow-auto flex-1 min-h-0 flex items-center justify-center bg-muted/20">
-                        <img
-                            src={expense.receiptBase64}
-                            alt={title}
-                            className="max-w-full max-h-full rounded-xl border border-border"
-                        />
-                    </div>
-                )}
+                <ReceiptViewer expense={expense} />
             </DialogContent>
         </Dialog>
     );

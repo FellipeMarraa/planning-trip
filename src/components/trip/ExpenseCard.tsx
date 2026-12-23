@@ -5,6 +5,7 @@ import { BookingRefLine, PurchaseCheck } from "@/components/trip/purchase-status
 import { getMemberName } from "@/lib/members";
 import { formatDateTimeBR } from "@/lib/dates";
 import { isPurchased } from "@/lib/purchaseStatus";
+import { hasReceipts } from "@/lib/receipts";
 import { cn } from "@/lib/utils";
 import type { Expense, Trip, UserProfile } from "@/types";
 
@@ -52,7 +53,7 @@ function ActionButton({ label, onClick, destructive, children }: { label: string
 // última coluna). Mesmos dados e mesmos handlers da tabela.
 export function ExpenseCard({ expense, trip, profiles, canEdit, currentRates, isDomesticBRL, onEdit, onDelete, onViewParticipants, onViewReceipt, onTogglePurchased }: ExpenseCardProps) {
     const purchased = isPurchased(expense);
-    const hasReceipt = !!expense.receiptBase64;
+    const hasReceipt = hasReceipts(expense);
     const isForeign = expense.currency !== 'BRL';
 
     return (

@@ -1,7 +1,7 @@
 // src/components/trip/AddExpenseDialog.tsx
 import { useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { createExpense, updateExpense } from '@/services/expenses';
+import { createExpense, fetchExpenseReceipts, MAX_RECEIPTS, updateExpense } from '@/services/expenses';
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -32,6 +32,21 @@ interface AddExpenseDialogProps {
 
 type CurrencyType = CurrencyCode;
 
+// Anexo no formulário. `id` = já existe em expenses/{id}/receipts; `legacy` =
+// o comprovante único antigo (campo receiptBase64 da despesa); nenhum dos dois
+// = recém-escolhido, ainda não salvo.
+interface Attachment {
+    key: string;
+    id?: string;
+    legacy?: boolean;
+    data: string;
+    name?: string;
+}
+
+// ready = pode salvar; loading = anexos já salvos ainda sendo lidos; failed =
+// não deu pra ler (aí salvar a despesa não mexe nos anexos).
+type ReceiptsStatus = 'ready' | 'loading' | 'failed';
+
 export default function AddExpenseDialog({ open, onOpenChange, trip, profiles, rates: liveRates, expenseToEdit }: AddExpenseDialogProps) {
     const { user } = useAuth();
     const { showError } = useToast();
@@ -47,8 +62,10 @@ export default function AddExpenseDialog({ open, onOpenChange, trip, profiles, r
         paidBy: user?.uid || '',
         participants: trip.participants || [],
         date: nowForInput(),
-        // null = sem comprovante (ou removido); string = base64 (novo ou o que já existia)
-        receiptBase64: null as string | null,
+        attachments: [] as Attachment[],
+        // ids de anexos já salvos que o usuário removeu (apagados só ao salvar)
+        removedReceiptIds: [] as string[],
+        receiptsStatus: 'ready' as ReceiptsStatus,
         // Padrão pendente (orçamento): é como o usuário lança hoje — marca
         // "Comprado" quando de fato comprar e atualiza o valor real.
         purchased: false,
@@ -56,7 +73,9 @@ export default function AddExpenseDialog({ open, onOpenChange, trip, profiles, r
     });
 
     useEffect(() => {
+        let cancelled = false;
         if (expenseToEdit) {
+            const hasSavedReceipts = (expenseToEdit.receiptCount ?? 0) > 0;
             setFormData({
                 description: expenseToEdit.description,
                 category: expenseToEdit.category,
@@ -67,10 +86,34 @@ export default function AddExpenseDialog({ open, onOpenChange, trip, profiles, r
                 // Despesa antiga sem `date` (campo só passou a ser gravado
                 // em 2026-09-02) cai no "agora" — usuário ajusta se lembrar.
                 date: expenseToEdit.date || nowForInput(),
-                receiptBase64: expenseToEdit.receiptBase64 || null,
+                attachments: expenseToEdit.receiptBase64
+                    ? [{ key: 'legacy', legacy: true, data: expenseToEdit.receiptBase64 }]
+                    : [],
+                removedReceiptIds: [],
+                receiptsStatus: hasSavedReceipts ? 'loading' : 'ready',
                 purchased: expenseToEdit.purchased === true,
                 bookingRef: expenseToEdit.bookingRef ?? '',
             });
+            if (open && hasSavedReceipts) {
+                fetchExpenseReceipts(expenseToEdit.id)
+                    .then((saved) => {
+                        if (cancelled) return;
+                        setFormData((prev) => ({
+                            ...prev,
+                            attachments: [
+                                ...prev.attachments,
+                                ...saved.map((r) => ({ key: r.id, id: r.id, data: r.data, name: r.name })),
+                            ],
+                            receiptsStatus: 'ready',
+                        }));
+                    })
+                    .catch((error) => {
+                        if (cancelled) return;
+                        console.error('Erro ao carregar comprovantes:', error);
+                        showError('Não foi possível carregar os comprovantes. Eles não serão alterados ao salvar.');
+                        setFormData((prev) => ({ ...prev, receiptsStatus: 'failed' }));
+                    });
+            }
         } else {
             setFormData({
                 description: '',
@@ -80,28 +123,51 @@ export default function AddExpenseDialog({ open, onOpenChange, trip, profiles, r
                 paidBy: user?.uid || '',
                 participants: trip.participants || [],
                 date: nowForInput(),
-                receiptBase64: null,
+                attachments: [],
+                removedReceiptIds: [],
+                receiptsStatus: 'ready',
                 purchased: false,
                 bookingRef: '',
             });
         }
+        return () => { cancelled = true; };
     }, [expenseToEdit, open]);
 
     const handleReceiptChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
+        const files = Array.from(e.target.files ?? []);
         e.target.value = '';
-        if (!file) return;
+        if (files.length === 0) return;
+
+        const slots = MAX_RECEIPTS - formData.attachments.length;
+        if (files.length > slots) {
+            showError(`Máximo de ${MAX_RECEIPTS} anexos por despesa.`);
+        }
 
         setProcessingReceipt(true);
         try {
-            const base64 = await processReceiptFile(file);
-            setFormData((prev) => ({ ...prev, receiptBase64: base64 }));
-        } catch (error) {
-            console.error('Erro ao processar comprovante:', error);
-            showError(error instanceof Error ? error.message : 'Não foi possível processar o arquivo.');
+            const added: Attachment[] = [];
+            for (const file of files.slice(0, Math.max(slots, 0))) {
+                try {
+                    added.push({ key: crypto.randomUUID(), data: await processReceiptFile(file), name: file.name });
+                } catch (error) {
+                    console.error('Erro ao processar comprovante:', error);
+                    showError(error instanceof Error ? error.message : 'Não foi possível processar o arquivo.');
+                }
+            }
+            if (added.length > 0) {
+                setFormData((prev) => ({ ...prev, attachments: [...prev.attachments, ...added].slice(0, MAX_RECEIPTS) }));
+            }
         } finally {
             setProcessingReceipt(false);
         }
+    };
+
+    const removeAttachment = (attachment: Attachment) => {
+        setFormData((prev) => ({
+            ...prev,
+            attachments: prev.attachments.filter((a) => a.key !== attachment.key),
+            removedReceiptIds: attachment.id ? [...prev.removedReceiptIds, attachment.id] : prev.removedReceiptIds,
+        }));
     };
 
     const toggleParticipant = (uid: string) => {
@@ -150,22 +216,39 @@ export default function AddExpenseDialog({ open, onOpenChange, trip, profiles, r
         };
 
         try {
+            const newReceipts = formData.attachments
+                .filter((a) => !a.id && !a.legacy)
+                .map((a) => ({ data: a.data, name: a.name }));
+
             if (expenseToEdit) {
-                // Edição sempre manda o campo explícito (string novo/mantido,
-                // ou null pra remover) — updateExpense trata null como
-                // "apagar comprovante existente" (deleteField).
-                await updateExpense(expenseToEdit.id, {
-                    ...payload,
-                    receiptBase64: formData.receiptBase64,
-                    // null remove a referência que já existia (campo apagado de verdade).
-                    bookingRef: normalizeBookingRef(formData.bookingRef),
-                });
+                // Comprovante único legado: só some se o usuário removeu (null =
+                // deleteField); mantido = não mexe (campo omitido).
+                const legacyRemoved = !!expenseToEdit.receiptBase64 && !formData.attachments.some((a) => a.legacy);
+                await updateExpense(
+                    expenseToEdit.id,
+                    {
+                        ...payload,
+                        ...(legacyRemoved ? { receiptBase64: null } : {}),
+                        // null remove a referência que já existia (campo apagado de verdade).
+                        bookingRef: normalizeBookingRef(formData.bookingRef),
+                    },
+                    // Anexos que não deu pra carregar não são tocados.
+                    formData.receiptsStatus === 'failed'
+                        ? undefined
+                        : {
+                            add: newReceipts,
+                            removeIds: formData.removedReceiptIds,
+                            finalCount: formData.attachments.filter((a) => a.id).length + newReceipts.length,
+                        }
+                );
             } else {
-                await createExpense({
-                    ...payload,
-                    ...(formData.receiptBase64 ? { receiptBase64: formData.receiptBase64 } : {}),
-                    ...(normalizeBookingRef(formData.bookingRef) ? { bookingRef: normalizeBookingRef(formData.bookingRef)! } : {}),
-                });
+                await createExpense(
+                    {
+                        ...payload,
+                        ...(normalizeBookingRef(formData.bookingRef) ? { bookingRef: normalizeBookingRef(formData.bookingRef)! } : {}),
+                    },
+                    newReceipts
+                );
             }
             onOpenChange(false);
         } catch (error) {
@@ -331,38 +414,51 @@ export default function AddExpenseDialog({ open, onOpenChange, trip, profiles, r
                         </div>
 
                         <div className="space-y-2">
-                            <Label className="text-sm font-medium text-muted-foreground">Comprovante</Label>
+                            <Label className="text-sm font-medium text-muted-foreground">
+                                Comprovantes ({formData.attachments.length}/{MAX_RECEIPTS})
+                            </Label>
                             <input
                                 ref={receiptInputRef}
                                 type="file"
                                 accept="image/*,application/pdf,.pdf"
+                                multiple
                                 hidden
                                 onChange={handleReceiptChange}
                             />
-                            {formData.receiptBase64 ? (
-                                <div className="relative w-fit">
-                                    {isPdfDataUri(formData.receiptBase64) ? (
-                                        <div className="h-24 w-24 rounded-xl border border-border bg-muted/40 flex flex-col items-center justify-center gap-1 text-muted-foreground">
-                                            <FileText className="h-8 w-8 text-primary" />
-                                            <span className="text-xs font-medium">PDF</span>
-                                        </div>
-                                    ) : (
-                                        <img
-                                            src={formData.receiptBase64}
-                                            alt="Comprovante"
-                                            className="h-24 w-24 object-cover rounded-xl border border-border"
-                                        />
-                                    )}
-                                    <button
-                                        type="button"
-                                        onClick={() => setFormData({...formData, receiptBase64: null})}
-                                        className="absolute -top-2 -right-2 h-6 w-6 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center shadow-sm"
-                                        aria-label="Remover comprovante"
-                                    >
-                                        <X className="w-3.5 h-3.5" />
-                                    </button>
-                                </div>
-                            ) : (
+                            {formData.receiptsStatus === 'loading' && (
+                                <p className="text-xs text-muted-foreground flex items-center gap-2">
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Carregando anexos...
+                                </p>
+                            )}
+                            {formData.attachments.length > 0 && (
+                                <ul className="flex flex-wrap gap-3">
+                                    {formData.attachments.map((attachment, index) => (
+                                        <li key={attachment.key} className="relative w-24">
+                                            {isPdfDataUri(attachment.data) ? (
+                                                <div className="h-24 w-24 rounded-xl border border-border bg-muted/40 flex flex-col items-center justify-center gap-1 px-1 text-muted-foreground">
+                                                    <FileText className="h-8 w-8 text-primary" />
+                                                    <span className="text-xs font-medium w-full text-center truncate">{attachment.name || 'PDF'}</span>
+                                                </div>
+                                            ) : (
+                                                <img
+                                                    src={attachment.data}
+                                                    alt={`Comprovante ${index + 1}`}
+                                                    className="h-24 w-24 object-cover rounded-xl border border-border"
+                                                />
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => removeAttachment(attachment)}
+                                                className="absolute -top-2 -right-2 h-6 w-6 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center shadow-sm"
+                                                aria-label={`Remover comprovante ${index + 1}`}
+                                            >
+                                                <X className="w-3.5 h-3.5" />
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            {formData.attachments.length < MAX_RECEIPTS && formData.receiptsStatus === 'ready' && (
                                 <Button
                                     type="button"
                                     variant="outline"
@@ -375,7 +471,7 @@ export default function AddExpenseDialog({ open, onOpenChange, trip, profiles, r
                                     ) : (
                                         <Camera className="mr-2 h-4 w-4" />
                                     )}
-                                    Anexar foto ou PDF
+                                    {formData.attachments.length > 0 ? 'Adicionar outro' : 'Anexar foto ou PDF'}
                                 </Button>
                             )}
                         </div>
@@ -402,7 +498,7 @@ export default function AddExpenseDialog({ open, onOpenChange, trip, profiles, r
                         <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} className="flex-1">Cancelar</Button>
                         <Button
                             type="submit"
-                            disabled={loading || totalBRL <= 0 || formData.participants.length === 0}
+                            disabled={loading || processingReceipt || formData.receiptsStatus === 'loading' || totalBRL <= 0 || formData.participants.length === 0}
                             className="flex-[2] h-11 rounded-xl shadow-sm"
                         >
                             {loading ? "Salvando..." : (expenseToEdit ? "Salvar alteração" : "Adicionar despesa")}

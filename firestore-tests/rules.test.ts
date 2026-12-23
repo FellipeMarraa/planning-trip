@@ -6,7 +6,7 @@ import {
     assertFails,
     type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, setDoc, updateDoc, deleteDoc, deleteField, getDoc, getDocs, addDoc, collection } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, deleteDoc, deleteField, getDoc, getDocs, addDoc, collection, writeBatch } from 'firebase/firestore';
 
 /**
  * Testa firestore.rules direto contra o Firestore Emulator — ver docs/TESTS.md
@@ -990,5 +990,152 @@ describe('firestore.rules — sair da viagem: substituto só pode ser um fantasm
         await seedLeaveScenario();
         await assertFails(updateDoc(doc(asUser('viewer-1'), 'settlements', 'set-1'), { from: 'stranger-1' }));
         await assertFails(updateDoc(doc(asUser('viewer-1'), 'settlements', 'set-1'), { from: 'owner-1' }));
+    });
+});
+
+describe('firestore.rules — expenses/{id}/receipts (vários comprovantes por despesa)', () => {
+    const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+    const PDF = 'data:application/pdf;base64,JVBERi0xLjQK';
+    const receiptDoc = (overrides: Record<string, unknown> = {}) => ({
+        tripId: 'trip-1', data: PDF, name: 'ingresso.pdf', addedAt: 1000, ...overrides,
+    });
+    const expenseFields = (overrides: Record<string, unknown> = {}) => ({
+        tripId: 'trip-1', description: 'Ingresso', category: 'Passeios',
+        amountOriginal: 100, currency: 'EUR', amountBRL: 600,
+        paidBy: 'editor-1', participants: ['owner-1', 'editor-1'], date: '2027-06-02',
+        ...overrides,
+    });
+
+    async function seedTripAndExpense() {
+        await seed(async (db) => {
+            await setDoc(doc(db, 'trips', 'trip-1'), baseTrip({
+                participants: ['owner-1', 'editor-1', 'viewer-1'],
+                roles: { 'owner-1': 'OWNER', 'editor-1': 'EDITOR', 'viewer-1': 'VIEWER' },
+            }));
+            // editor-1 também edita outra viagem — cenário de tripId forjado.
+            await setDoc(doc(db, 'trips', 'trip-2'), baseTrip({ participants: ['owner-1', 'editor-1'] }));
+            await setDoc(doc(db, 'expenses', 'exp-1'), expenseFields());
+        });
+    }
+
+    it('editor cria despesa + anexos no mesmo batch', async () => {
+        await seedTripAndExpense();
+        const db = asUser('editor-1');
+        const expenseRef = doc(collection(db, 'expenses'));
+        const batch = writeBatch(db);
+        batch.set(expenseRef, expenseFields({ receiptCount: 2 }));
+        batch.set(doc(collection(expenseRef, 'receipts')), receiptDoc());
+        batch.set(doc(collection(expenseRef, 'receipts')), receiptDoc({ data: JPEG, addedAt: 1001 }));
+        await assertSucceeds(batch.commit());
+    });
+
+    it('batch com o máximo de 6 anexos (+ troca dos 6) cabe no limite de acessos de regra', async () => {
+        await seedTripAndExpense();
+        const db = asUser('editor-1');
+        const expenseRef = doc(collection(db, 'expenses'));
+        const create = writeBatch(db);
+        create.set(expenseRef, expenseFields({ receiptCount: 6 }));
+        const ids: string[] = [];
+        for (let i = 0; i < 6; i++) {
+            const ref = doc(collection(expenseRef, 'receipts'));
+            ids.push(ref.id);
+            create.set(ref, receiptDoc({ addedAt: 1000 + i }));
+        }
+        await assertSucceeds(create.commit());
+
+        // Pior caso de edição: apaga os 6 e grava 6 novos num único batch.
+        const swap = writeBatch(db);
+        swap.update(expenseRef, { receiptCount: 6 });
+        ids.forEach((id) => swap.delete(doc(expenseRef, 'receipts', id)));
+        for (let i = 0; i < 6; i++) {
+            swap.set(doc(collection(expenseRef, 'receipts')), receiptDoc({ addedAt: 2000 + i }));
+        }
+        await assertSucceeds(swap.commit());
+    });
+
+    it('editor adiciona anexo a despesa existente e atualiza o contador', async () => {
+        await seedTripAndExpense();
+        const db = asUser('editor-1');
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'expenses', 'exp-1'), { receiptCount: 1 });
+        batch.set(doc(collection(db, 'expenses', 'exp-1', 'receipts')), receiptDoc());
+        await assertSucceeds(batch.commit());
+    });
+
+    it('viewer não cria anexo', async () => {
+        await seedTripAndExpense();
+        await assertFails(addDoc(collection(asUser('viewer-1'), 'expenses', 'exp-1', 'receipts'), receiptDoc()));
+    });
+
+    it('tripId do anexo tem que ser o da despesa-pai (editor de outra viagem não forja)', async () => {
+        await seedTripAndExpense();
+        await assertFails(
+            addDoc(collection(asUser('editor-1'), 'expenses', 'exp-1', 'receipts'), receiptDoc({ tripId: 'trip-2' }))
+        );
+    });
+
+    it('anexo só aceita data URI de JPEG/PDF (nada de URL externa nem outro tipo)', async () => {
+        await seedTripAndExpense();
+        const col = collection(asUser('editor-1'), 'expenses', 'exp-1', 'receipts');
+        await assertFails(addDoc(col, receiptDoc({ data: 'https://evil.example/pixel.png' })));
+        await assertFails(addDoc(col, receiptDoc({ data: 'data:text/html;base64,PHNjcmlwdD4=' })));
+        await assertFails(addDoc(col, receiptDoc({ data: 'data:image/svg+xml;base64,PHN2Zz4=' })));
+    });
+
+    it('anexo acima de 700000 caracteres é recusado', async () => {
+        await seedTripAndExpense();
+        const col = collection(asUser('editor-1'), 'expenses', 'exp-1', 'receipts');
+        const prefix = 'data:application/pdf;base64,';
+        await assertSucceeds(addDoc(col, receiptDoc({ data: prefix + 'A'.repeat(700000 - prefix.length) })));
+        await assertFails(addDoc(col, receiptDoc({ data: prefix + 'A'.repeat(700001 - prefix.length) })));
+    });
+
+    it('anexo com campo extra é recusado', async () => {
+        await seedTripAndExpense();
+        await assertFails(
+            addDoc(collection(asUser('editor-1'), 'expenses', 'exp-1', 'receipts'), receiptDoc({ extra: 'x' }))
+        );
+    });
+
+    it('participante (inclusive viewer) lê; quem não é da viagem não', async () => {
+        await seedTripAndExpense();
+        await seed(async (db) => {
+            await setDoc(doc(db, 'expenses', 'exp-1', 'receipts', 'r-1'), receiptDoc());
+        });
+        await assertSucceeds(getDocs(collection(asUser('viewer-1'), 'expenses', 'exp-1', 'receipts')));
+        await assertFails(getDocs(collection(asUser('stranger-1'), 'expenses', 'exp-1', 'receipts')));
+    });
+
+    it('anexo não tem update; editor apaga, viewer não', async () => {
+        await seedTripAndExpense();
+        await seed(async (db) => {
+            await setDoc(doc(db, 'expenses', 'exp-1', 'receipts', 'r-1'), receiptDoc());
+        });
+        await assertFails(updateDoc(doc(asUser('editor-1'), 'expenses', 'exp-1', 'receipts', 'r-1'), { name: 'novo.pdf' }));
+        await assertFails(deleteDoc(doc(asUser('viewer-1'), 'expenses', 'exp-1', 'receipts', 'r-1')));
+        await assertSucceeds(deleteDoc(doc(asUser('editor-1'), 'expenses', 'exp-1', 'receipts', 'r-1')));
+    });
+
+    it('apagar despesa + anexos no mesmo batch', async () => {
+        await seedTripAndExpense();
+        await seed(async (db) => {
+            await setDoc(doc(db, 'expenses', 'exp-1', 'receipts', 'r-1'), receiptDoc());
+            await setDoc(doc(db, 'expenses', 'exp-1', 'receipts', 'r-2'), receiptDoc({ addedAt: 1001 }));
+        });
+        const db = asUser('editor-1');
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'expenses', 'exp-1', 'receipts', 'r-1'));
+        batch.delete(doc(db, 'expenses', 'exp-1', 'receipts', 'r-2'));
+        batch.delete(doc(db, 'expenses', 'exp-1'));
+        await assertSucceeds(batch.commit());
+    });
+
+    it('receiptCount: inteiro de 0 a 6', async () => {
+        await seedTripAndExpense();
+        const ref = doc(asUser('editor-1'), 'expenses', 'exp-1');
+        await assertSucceeds(updateDoc(ref, { receiptCount: 6 }));
+        await assertFails(updateDoc(ref, { receiptCount: 7 }));
+        await assertFails(updateDoc(ref, { receiptCount: -1 }));
+        await assertFails(updateDoc(ref, { receiptCount: 'dois' }));
     });
 });

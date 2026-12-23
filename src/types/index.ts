@@ -42,7 +42,8 @@ export interface Expense {
     spreadApplied?: number;      // O % de taxa aplicado (ex: 1.6) — sempre 0 pra despesa não-BRL desde a simplificação da carteira (ver DATABASE.md 2.2)
     exchangeRateUsed?: number;   // A taxa final (ex: 5.91) — sempre cotação de mercado pra despesa não-BRL
     baseRateAtTime?: number;
-    receiptBase64?: string;      // comprovante/recibo, mesmo padrão do avatar (base64 direto, sem Firebase Storage)
+    receiptBase64?: string;      // comprovante ÚNICO legado (anterior aos vários anexos); novos vão pra subcoleção receipts
+    receiptCount?: number;       // quantos anexos há em expenses/{id}/receipts — só pra mostrar o ícone sem ler a subcoleção
     // true = já foi comprado/reservado de fato; ausente/false = só orçamento
     // (valor estimado). Informativo: não altera saldos nem divisão — ver
     // src/lib/purchaseStatus.ts e docs/DATABASE.md 2.2.
@@ -50,6 +51,15 @@ export interface Expense {
     // Código de confirmação ou link da reserva (texto livre, opcional). Só vira
     // link clicável se for http(s) — ver src/lib/bookingRef.ts.
     bookingRef?: string;
+}
+
+// Anexo de uma despesa (imagem JPEG ou PDF em data URI), documento de
+// expenses/{expenseId}/receipts — ver docs/DATABASE.md 2.2.
+export interface ExpenseReceipt {
+    id: string;
+    data: string;
+    name?: string;
+    addedAt: number;
 }
 
 // Um lote de moeda estrangeira comprado por um participante, pra uma viagem

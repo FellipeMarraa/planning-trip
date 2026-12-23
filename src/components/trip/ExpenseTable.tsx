@@ -10,6 +10,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Pencil, Receipt, Tra
 import { cn } from "@/lib/utils";
 import { formatDateTimeBR } from "@/lib/dates";
 import { isPurchased } from "@/lib/purchaseStatus";
+import { hasReceipts } from "@/lib/receipts";
 import { BookingRefLine, PurchaseCheck } from "@/components/trip/purchase-status-parts";
 import type { Expense, Trip, UserProfile } from '@/types';
 
@@ -109,7 +110,7 @@ export function ExpenseTable({ trip, profiles, expenses, totalCount, canEdit, cu
                                 <td className="px-6 py-4">
                                     <div className="flex items-center gap-1.5">
                                         <p className="text-sm font-medium text-foreground">{expense.description}</p>
-                                        {expense.receiptBase64 && (
+                                        {hasReceipts(expense) && (
                                             <button
                                                 type="button"
                                                 onClick={() => onViewReceipt(expense)}

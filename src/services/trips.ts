@@ -78,7 +78,13 @@ export async function renameGhostMember(tripId: string, ghostUid: string, name: 
 
 export async function deleteTripCascade(tripId: string) {
     const expensesSnap = await getDocs(query(collection(db, 'expenses'), where('tripId', '==', tripId)));
-    const expenseRefs = expensesSnap.docs.map((d) => d.ref);
+    // Subcoleção não é apagada junto com o doc-pai: anexos das despesas que
+    // têm `receiptCount` entram na mesma remoção (só essas — não lê a
+    // subcoleção de cada despesa da viagem).
+    const withReceipts = expensesSnap.docs.filter((d) => (d.data().receiptCount ?? 0) > 0);
+    const receiptSnaps = await Promise.all(withReceipts.map((d) => getDocs(collection(d.ref, 'receipts'))));
+    const receiptRefs = receiptSnaps.flatMap((snap) => snap.docs.map((r) => r.ref));
+    const expenseRefs = [...receiptRefs, ...expensesSnap.docs.map((d) => d.ref)];
     const batches = chunk(expenseRefs, BATCH_LIMIT);
 
     for (let i = 0; i < batches.length; i++) {

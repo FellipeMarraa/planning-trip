@@ -53,7 +53,21 @@ service cloud.firestore {
     // anterior a essa feature não tem esses campos.
     function expenseFieldsValid(d) {
       return (!('purchased' in d) || d.purchased is bool)
-        && (!('bookingRef' in d) || (d.bookingRef is string && d.bookingRef.size() <= 300));
+        && (!('bookingRef' in d) || (d.bookingRef is string && d.bookingRef.size() <= 300))
+        && (!('receiptCount' in d) || (d.receiptCount is int && d.receiptCount >= 0 && d.receiptCount <= 6));
+    }
+
+    // Comprovante em expenses/{id}/receipts/{id}: imagem JPEG ou PDF em data URI
+    // (o client só gera esses dois). O prefixo é conferido pra `data` nunca virar
+    // uma URL externa (https://...) que o <img> do viewer buscaria. 700000 é o
+    // mesmo teto do client (lib/image.ts) — folga sob o 1MB do documento.
+    function receiptValid(d) {
+      return d.keys().hasAll(['tripId', 'data', 'addedAt'])
+        && d.keys().hasOnly(['tripId', 'data', 'name', 'addedAt'])
+        && d.data is string && d.data.size() <= 700000
+        && d.data.matches('data:(image/jpeg|application/pdf);base64,.*')
+        && d.addedAt is number
+        && (!('name' in d) || (d.name is string && d.name.size() <= 200));
     }
 
     // Update de despesa por owner/editor: revalida só o que MUDOU (diff). Um
@@ -198,6 +212,26 @@ service cloud.firestore {
         resource.data.participants.hasOnly(request.resource.data.participants.concat([request.auth.uid])) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paidBy', 'participants'])
       );
+
+      // Comprovantes da despesa (vários por despesa, cada um no seu doc pra não
+      // dividir o 1MB do doc da despesa). `tripId` é denormalizado de propósito:
+      // delete checa só a viagem (get em trips, o mesmo doc pra todos os anexos
+      // — o Firestore limita 20 acessos por batch, então ler a despesa de cada
+      // anexo estouraria no deleteTripCascade). O read usa a despesa-pai: numa
+      // query (list) a regra não consegue provar `resource.data.tripId`, e o
+      // pai é um doc só por consulta. O create é o que garante
+      // que o tripId bate com o da despesa-pai (getAfter, pq a despesa pode
+      // estar sendo criada no mesmo batch) — sem isso, dava pra gravar anexo na
+      // despesa de outra viagem declarando uma viagem em que se é editor.
+      // Sem update: trocar anexo = apagar e criar outro.
+      match /receipts/{receiptId} {
+        allow read: if isParticipant(get(/databases/$(database)/documents/expenses/$(expenseId)).data.tripId);
+        allow create: if canEdit(request.resource.data.tripId)
+          && request.resource.data.tripId == getAfter(/databases/$(database)/documents/expenses/$(expenseId)).data.tripId
+          && receiptValid(request.resource.data);
+        allow delete: if canEdit(resource.data.tripId);
+        allow update: if false;
+      }
     }
 
     match /activities/{activityId} {
